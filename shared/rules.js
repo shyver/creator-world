@@ -3,8 +3,9 @@ const { starterChars } = require('./sprites');
 const SIZE = 64, TS = 16, MAX_TILES = 128, MAX_NPCS = 32, MIN_PAINT = 0.4;
 // Characters are 16x32 with 12 frames: [down, up, left, right] x [stand, step A, step B].
 const CH = 32, MAX_CHARS = 16, FRAMES = 12;
-// Grid movement: one tile per STEP seconds; pressing a new direction while standing turns first (TURN seconds).
-const DIRS = [[0, 1], [0, -1], [-1, 0], [1, 0]], STEP = 0.25, TURN = 0.1;
+// Grid movement: characters run one tile per STEP seconds (about 6.7 tiles/s); pressing a new direction while standing
+// turns first (TURN seconds).
+const DIRS = [[0, 1], [0, -1], [-1, 0], [1, 0]], STEP = 0.15, TURN = 0.1;
 // Map layers, bottom to top. 'above' is drawn over characters (treetops, roofs) and never blocks movement.
 const LAYERS = ['ground', 'objects', 'above'];
 // Master palette. 0 is transparent; 1-15 are Sweetie 16 (by GrafxKid, free to use); 16-47 are our warm additions

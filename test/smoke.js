@@ -88,11 +88,11 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal(v.log.dialog[0].text, 'take'); assert.deepEqual(v.log.flags[0], ['key']); assert.equal(v.log.chat[0].text, 'hi'); assert.ok(!v.log.op);
   assert.deepEqual(v.log.face[0], { x: 33, y: 32, dir: 2, emote: 'scuba' }, 'NPC turns to face the player and plays its emote');
 
-  // Grid movement at a server-controlled pace (4 tiles/s after a short turn).
+  // Grid movement at a server-controlled running pace (1 tile per R.STEP after a short turn).
   await hold(v.r, -999, 0, 1000);
   const [, , x, y, d] = me(v.log, 'Bob'), moved = 32 - x;
   assert.ok(Number.isInteger(x) && y === 32 && d === 2, 'whole tiles, facing left (walked under the above-layer wall)');
-  assert.ok(moved >= 3 && moved <= 5, 'speed is server controlled: ' + moved);
+  assert.ok(R.STEP <= .16, 'characters run'); assert.ok(moved >= Math.floor(.7 / R.STEP) && moved <= Math.ceil(1.1 / R.STEP), 'speed is server controlled: ' + moved);
   // A quick tap on a new direction only turns.
   v.r.send('input', { dx: 0, dy: -1 }); await sleep(60); v.r.send('input', { dx: 0, dy: 0 }); await sleep(300);
   assert.deepEqual(me(v.log, 'Bob').slice(2, 5), [x, 32, 1], 'tap turns in place');

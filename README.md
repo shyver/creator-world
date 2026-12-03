@@ -15,7 +15,7 @@ Windows PowerShell: `$env:ADMIN_KEY="pick-a-long-secret"; npm start`
 5. Open a second browser profile: Look > pick a character, Worlds > visit, chat, face the NPC and talk (E/Space), open the door.
 
 ## What is in
-Hub, one free plot per browser identity, tile-by-tile movement with facing (talk to the NPC you face),
+Hub, one free plot per browser identity, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
 a cozy original town hub (houses, plaza and fountain, pond, flowers, lamps, signposts) and 30 starter tiles,
 16x32 animated characters with swinging arms that breathe and blink while idle (9 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),
 NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), pixel framed-box UI,

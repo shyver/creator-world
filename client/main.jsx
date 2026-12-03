@@ -120,15 +120,22 @@ class View {
     const seen = new Set();
     for (const [id, name, x, y, dir, av] of list) {
       seen.add(id); let a = this.avatars.get(id);
-      if (!a) { const c = this.figure(id === this.me ? null : name, '#ffffff'); this.over.addChild(c); a = { c, px: x, py: y, walk: 0, off: Math.random() * 10 }; this.avatars.set(id, a); }
+      if (!a) { const c = this.figure(id === this.me ? null : name, '#ffffff'); this.over.addChild(c); a = { c, px: x, py: y, walk: 0, lastT: 0, off: Math.random() * 10 }; this.avatars.set(id, a); }
       Object.assign(a, { x, y, dir, av });
       if (Math.abs(a.px - x) + Math.abs(a.py - y) > 3) { a.px = x; a.py = y; }
     }
     for (const [id, a] of this.avatars) if (!seen.has(id)) { a.c.destroy({ children: true }); this.avatars.delete(id); this.skins.delete(id); }
   }
   say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -44, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
+  // A small dust puff kicked up behind a runner's feet; it drifts up and fades.
+  puff(x, y, dir) {
+    const [dx, dy] = R.DIRS[dir], g = new Graphics().circle(-2, 0, 1.5).circle(2, -1, 1.2).fill({ color: 0xfff0dc, alpha: .75 });
+    g.position.set(x * TS + 8 - dx * 5, y * TS + 15 - dy * 3); g.zIndex = y; this.over.addChild(g); (this.puffs ||= []).push({ g, t: 0 });
+  }
   frame(dt) {
     const now = performance.now() / 1000;
+    this.puffs = (this.puffs || []).filter(p => { p.t += dt; if (p.t > .3) { p.g.destroy(); return false; }
+      p.g.alpha = 1 - p.t / .3; p.g.scale.set(1 + p.t * 3); p.g.y -= dt * 8; return true; });
     // NPCs idle: breathe, blink, and now and then glance around before turning back.
     for (const c of this.npcs) {
       const set = this.charTex[c.npc.char - 1];
@@ -140,8 +147,10 @@ class View {
       const dx = a.x - a.px, dy = a.y - a.py, dist = Math.hypot(dx, dy); let f = 0;
       if (dist > 0.001) {
         const step = Math.min(dist, dt / R.STEP * (dist > 1.1 ? 1.6 : 1)); a.px += dx / dist * step; a.py += dy / dist * step; a.walk += step;
-        f = [1, 0, 2, 0][Math.floor(a.walk * 2) % 4]; // step frame for the first half of each tile, feet alternate
+        f = [1, 0, 2, 0][Math.floor(a.walk * 2) % 4]; // stride, airborne, other stride, airborne
+        if (Math.floor(a.walk) !== a.lastT) { a.lastT = Math.floor(a.walk); this.puff(a.px, a.py, a.dir); }
       }
+      a.c.spr.y = dist > 0.001 && f === 0 ? -1 : 0; // running bounce: off the ground between strides (the shadow stays put)
       a.c.position.set(Math.round(a.px * TS + 8), Math.round(a.py * TS + 16)); a.c.zIndex = a.py + .01;
       this.pose(a.c, this.skins.get(id) || this.presetTex[a.av], a.dir, f, dist > 0.001 ? 0 : idlePose(a.off, now));
       if (id === this.me && !this.free) { this.cam.x = a.px + .5; this.cam.y = a.py + .5; }

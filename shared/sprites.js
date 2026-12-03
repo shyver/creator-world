@@ -40,8 +40,8 @@ const PANTS = {
   front: legRows('..obwbboobbwbo..'), back: legRows('..obbbboobbbbo..'),
   side: [T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....oppppo.....',
             '....obbbbbo.....', '...obwbbbbo.....', '...oooooooo.....']),
-         T(['....oppppppo....', '....opppoppo....', '...oppo..oppo...', '...oppo...oppo..', '..oppo....oppo..', '..oppo.....oppo.',
-            '.obbbo.....obbo.', '.obwbbo....obbbo', '.oooooo....ooooo']),
+         T(['....oppppppo....', '....opppoppo....', '...oppo..oppo...', '..oppo....oppo..', '.oppo......obbo.', '.oppo.....obwbo.',
+            '.obbbo....ooooo.', 'obwbbo..........', 'oooooo..........']), // running stride, back heel kicked up
          T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....obbbbo.....',
             '....obwbbbo.....', '....ooooooo.....', '................'])],
 };
@@ -65,21 +65,21 @@ function legs(look, dir, f) {
   const set = look.top === 'dress' ? SKIRT : PANTS;
   if (dir === 2) return set.side[f];
   const base = dir === 1 && set.back ? set.back : set.front;
-  return f === 0 ? base : lift(base, f === 1);
+  return f === 0 ? base : lift(lift(base, f === 1), f === 1); // running: the knee comes up 2px
 }
 // Arms. Front: sleeve, forearm of n rows (longer = swung forward), 2x2 hand. Side: stand, forward, back.
-function frontArms(l, r) {
-  const arm = n => ['..oc', '.occ', '.oCc', ...Array(n).fill('.oso'), 'osso', 'osso', '.oo.'];
+function frontArms(l, r) { // n = -1: arm pumped up, hand by the chest
+  const arm = n => n < 0 ? ['..oc', '.occ', 'osso', 'osso', '.oo.'] : ['..oc', '.occ', '.oCc', ...Array(n).fill('.oso'), 'osso', 'osso', '.oo.'];
   const L = arm(l), R = arm(r), rows = [];
   for (let i = 0; i < Math.max(L.length, R.length); i++) rows.push((L[i] || '....') + '........' + flipRow(R[i] || '....'));
   return rows;
 }
-const sideArms = [
+const sideArms = [ // stand, then running: elbows bent, one hand pumped forward, the other back
   T(['......oCco......', '......oCco......', '......oCco......', '......osso......', '......osso......', '......osso......', '.......oo.......']),
-  T(['......oCco......', '.....oCco.......', '....oCco........', '...osso.........', '...osso.........', '...osso.........', '....oo..........']),
-  T(['......oCco......', '.......oCco.....', '........oCco....', '.........osso...', '.........osso...', '.........osso...', '..........oo....']),
+  T(['......oCco......', '.....oCco.......', '....osso........', '....osso........', '.....oo.........']),
+  T(['......oCco......', '.......oCco.....', '........osso....', '........osso....', '.........oo.....']),
 ];
-const arms = (dir, f) => dir < 2 ? frontArms(...[[1, 1], [2, 0], [0, 2]][dir === 1 ? [0, 2, 1][f] : f]) : sideArms[f];
+const arms = (dir, f) => dir < 2 ? frontArms(...[[1, 1], [-1, 1], [1, -1]][dir === 1 ? [0, 2, 1][f] : f]) : sideArms[f];
 
 // Hair styles: [down, up, left], each [startRow, rows]. '.' keeps what is underneath. Rows 4-10 are the crown.
 const TOP = ['.....oooooo.....', '...oohhhHHhoo...', '..ohhhhhhHHhho..', '.ohhhhhhhhhHhho.', '.ohhhhhhhhhhhho.', 'ohhhhhhhhhhhhhho', 'ohhhhhhhhhhhhhho'];

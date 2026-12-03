@@ -16,7 +16,7 @@ The whole game should feel like a 2009 handheld top-down RPG: cozy towns, routes
 snappy tile-by-tile movement. That applies to the hub, the starter tiles, the UI, and what the editor makes easy for creators.
 
 **What that means in practice (the target):**
-- **Grid movement.** You walk one 16px tile per step (about 4 steps/s) in 4 directions, and facing stays when
+- **Grid movement.** Characters always run: one 16px tile per step (`STEP` = 0.15s, about 6.7 tiles/s) in 4 directions, and facing stays when
   you stop; a tap or short press turns you in place. The server validates each step, and the client animates
   the step between tiles. This replaces free movement and makes client prediction unnecessary.
 - **Interact with the faced tile.** E, Space, or the on-screen A button talks to whatever is directly in front.
@@ -114,7 +114,8 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 
 ### Style pass: required for the public MVP (see "Look and feel")
 - [x] Grid movement with facing and interact-in-front, validated on the server, with tests. (Touch controls are still under P1.)
-- [x] 16x32 character sprites with 4 directions x 3 frames, plus walk animation with swinging arms, an editor for them, and
+- [x] 16x32 character sprites with 4 directions x 3 frames, plus a run cycle (front/back: knee lifts and one arm pumps; side: wide stride with a heel kick and bent arms; the client adds a
+      1px airborne bounce between strides and a dust puff per tile), an editor for them, and
       9 original presets (8 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts). Detail pass:
       characters use rows 1-31 (hair from row 4, head 6-17, body 18-31; `LAYOUT` in `shared/sprites.js`), with 3-row eyes and a
       highlight, ears, a mouth, blush, shoe highlights, 4 outfits (tee with belt, open jacket, overalls, dress) and 5 hair styles
