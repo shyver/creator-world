@@ -1,129 +1,191 @@
 // Original character art (drawn for this project, not taken from any game). Characters are assembled from parts:
-// head, body (arms swing, legs step), a hair style and accessories, each drawn as role letters on a 16x32 grid.
+// head, outfit (torso + legs), arms, a hair style and accessories, each drawn as role letters on a 16x32 grid.
 // Roles map to colour slots, so each preset only picks colours from the master palette in shared/rules.js.
 // A character has 12 frames of 16x32: [down, up, left, right] x [stand, step A, step B]. Right is left mirrored.
 const ROLES = 'osSehHcCpbaAwrm'; // slot 1..15
 const ROLE_NAMES = ['outline', 'skin', 'skin shade', 'eyes', 'hair', 'hair light', 'top', 'top shade', 'bottoms', 'shoes',
   'accessory', 'accessory shade', 'white', 'blush', 'extra'];
-const T = rows => rows.map(r => { const s = r.replace(/\|/g, ''); if (s.length !== 16) throw new Error('Bad sprite row: ' + r); return s; });
+const T = rows => rows.map(r => { if (r.length !== 16) throw new Error('Bad sprite row (' + r.length + '): ' + r); return r; });
 const flipRow = r => [...r].reverse().join('');
-const HEAD = 11, BODY = 22, LEGS = 28;
+const fr = mid => '...o' + mid + 'o...'; // front torso row, 8 inner pixels (cols 4-11)
+const sd = mid => '....o' + mid + 'o....'; // side torso row, 6 inner pixels (cols 5-10)
+// Layout (rows): hair from 4, head 6-17 (eyes 12-14, mouth 15), shoulders 18, belt 22, legs 23-28, shoes 29-31.
+const LAYOUT = { head: 6, eyes: 12, nose: 14, shoulder: 18, legs: 23 };
+const blank = () => Array.from({ length: 32 }, () => Array(16).fill('.'));
+const stamp = (g, y0, rows) => rows.forEach((r, dy) => [...r].forEach((ch, x) => { if (ch !== '.') g[y0 + dy][x] = ch; }));
 
+// Heads: 3-row eyes with a highlight, ears, blush and a small mouth. [down, up, left]
+const skull = ['....oooooooo....', '...osssssssso...', '..osssssssssso..', '.osssssssssssso.', '.osssssssssssso.', '.osssssssssssso.'];
+const jaw = ['..osssssssssso..', '...oooooooooo...'];
 const head = [
-  T(['....|oooo|oooo|....', '...o|ssss|ssss|o...', '..os|ssss|ssss|so..', '.oss|ssss|ssss|sso.', '.oss|ssss|ssss|sso.',
-     '.oss|ewss|ssew|sso.', '.oss|eess|ssee|sso.', '.osr|rsss|sssr|rso.', '..os|sssS|Ssss|so..', '...o|ssss|ssss|o...', '....|oooo|oooo|....']),
-  T(['....|oooo|oooo|....', '...o|ssss|ssss|o...', '..os|ssss|ssss|so..', '.oss|ssss|ssss|sso.', '.oss|ssss|ssss|sso.',
-     '.oss|ssss|ssss|sso.', '.oss|ssss|ssss|sso.', '.oss|ssss|ssss|sso.', '..os|ssss|ssss|so..', '...o|ssss|ssss|o...', '....|oooo|oooo|....']),
-  T(['....|oooo|oooo|....', '...o|ssss|ssss|o...', '..os|ssss|ssss|so..', '.oss|ssss|ssss|sso.', '.oss|ssss|ssss|sso.',
-     '.ose|wsss|ssss|sso.', '.ose|esss|ssss|sso.', '.oss|rsss|ssss|sso.', '..oS|ssss|ssss|so..', '...o|ssss|ssss|o...', '....|oooo|oooo|....']),
+  T([...skull, 'oSsseesssseessSo', 'oSsswessssewssSo', '.orseesssseesro.', '.osssssSSssssso.', ...jaw]),
+  T([...skull, 'oSssssssssssssSo', 'oSssssssssssssSo', '.osssssssssssso.', '.osssssssssssso.', ...jaw]),
+  T([...skull, '.oeesssssSSssso.', '.owesssssSSssso.', '.oeersssssSssso.', '.oSssssssssssso.', ...jaw]),
 ];
-const torso = [
-  T(['...o|cccc|cccc|o...', '...o|cccc|cccc|o...', '...o|cccc|cccc|o...', '...o|Cccc|cccC|o...', '...o|pppp|pppp|o...', '...o|pppp|pppp|o...']),
-  null,
-  T(['....|occc|ccco|....', '....|occc|ccco|....', '....|occc|ccco|....', '....|oCcc|cccC|....', '....|oppp|pppo|....', '....|oppp|pppo|....']),
-];
-torso[1] = torso[0];
-// Front arms: a left arm with n sleeve rows and a 2x2 hand, plus a mirrored right arm. Longer = swung forward.
+
+// Outfits: torso rows 18-22 for [down, up, left].
+const TORSO = {
+  tee: [['cccSSccc', 'cccCCccc', 'cccccccc', 'CccccccC', 'bbbwwbbb'].map(fr), ['cccccccc', 'cccccccc', 'cccccccc', 'CccccccC', 'bbbbbbbb'].map(fr),
+        ['SScccc', 'ccCccc', 'cccccc', 'cccccC', 'bwbbbb'].map(sd)],
+  jacket: [['ccwSSwcc', 'ccwwwwcc', 'ccwwwwcc', 'CcwwwwcC', 'CCppppCC'].map(fr), ['cccccccc', 'cccCCccc', 'cccccccc', 'CccccccC', 'CCCCCCCC'].map(fr),
+           ['Swcccc', 'wwcCcc', 'wwcCcc', 'wwcccC', 'CCCCCC'].map(sd)],
+  overalls: [['cpcSScpc', 'cpccccpc', 'cppppppc', 'CpwppwpC', 'pppppppp'].map(fr), ['cpccccpc', 'cpccccpc', 'cppccppc', 'CppppppC', 'pppppppp'].map(fr),
+             ['SScpcc', 'cccpcc', 'pppppc', 'pwpppC', 'pppppp'].map(sd)],
+  dress: [['cccSSccc', 'cccCCccc', 'cccccccc', 'aaaaaaaa', 'cccccccc'].map(fr), ['cccccccc', 'cccccccc', 'cccccccc', 'aaaaaaaa', 'cccccccc'].map(fr),
+          ['SScccc', 'ccCccc', 'cccccc', 'aaaaaa', 'cccccc'].map(sd)],
+};
+// Legs: rows 23-31. Front/back step by lifting one leg; the side view strides.
+const legRows = toe => T([fr('pppppppp'), fr('pppppppp'), ...Array(4).fill(fr('pppooppp')), fr('bbboobbb'), toe, '..oooooooooooo..']);
+const PANTS = {
+  front: legRows('..obwbboobbwbo..'), back: legRows('..obbbboobbbbo..'),
+  side: [T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....oppppo.....',
+            '....obbbbbo.....', '...obwbbbbo.....', '...oooooooo.....']),
+         T(['....oppppppo....', '....opppoppo....', '...oppo..oppo...', '...oppo...oppo..', '..oppo....oppo..', '..oppo.....oppo.',
+            '.obbbo.....obbo.', '.obwbbo....obbbo', '.oooooo....ooooo']),
+         T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....obbbbo.....',
+            '....obwbbbo.....', '....ooooooo.....', '................'])],
+};
+const SKIRT = {
+  front: T(['..occcccccccco..', '..oCccccccccCo..', '.oCcCcCcCcCcCco.', '..oooooooooooo..', '....oso..oso....', '....oso..oso....',
+            '...obbo..obbo...', '..obwbo..obwbo..', '..ooooo..ooooo..']),
+  side: [T(['....occcccco....', '...occcccccco...', '..oCcCcCcCcCco..', '...oooooooooo...', '......oso.......', '......oso.......',
+            '.....obbo.......', '....obwbo.......', '....ooooo.......']),
+         T(['....occcccco....', '...occcccccco...', '..oCcCcCcCcCco..', '...oooooooooo...', '....oso..oso....', '...oso....oso...',
+            '..obbo....obbo..', '.obwbo....obbbo.', '.ooooo....ooooo.']),
+         T(['....occcccco....', '...occcccccco...', '..oCcCcCcCcCco..', '...oooooooooo...', '......oso.......', '......obbo......',
+            '.....obwbo......', '.....ooooo......', '................'])],
+};
+function lift(rows, left) { // one leg (cols 0-7 or 8-15) moves up a pixel from the knees down
+  const g = rows.map(r => [...r]), [a, b] = left ? [0, 8] : [8, 16];
+  for (let y = 2; y < g.length - 1; y++) for (let x = a; x < b; x++) g[y][x] = g[y + 1][x];
+  for (let x = a; x < b; x++) g[g.length - 1][x] = '.';
+  return g.map(r => r.join(''));
+}
+function legs(look, dir, f) {
+  const set = look.top === 'dress' ? SKIRT : PANTS;
+  if (dir === 2) return set.side[f];
+  const base = dir === 1 && set.back ? set.back : set.front;
+  return f === 0 ? base : lift(base, f === 1);
+}
+// Arms. Front: sleeve, forearm of n rows (longer = swung forward), 2x2 hand. Side: stand, forward, back.
 function frontArms(l, r) {
-  const arm = n => ['..oc', ...Array(n - 2).fill('.ocC'), 'osso', 'osso', '.oo.'];
+  const arm = n => ['..oc', '.occ', '.oCc', ...Array(n).fill('.oso'), 'osso', 'osso', '.oo.'];
   const L = arm(l), R = arm(r), rows = [];
   for (let i = 0; i < Math.max(L.length, R.length); i++) rows.push((L[i] || '....') + '........' + flipRow(R[i] || '....'));
   return rows;
 }
-const sideArms = [ // stand, swung forward, swung back; 2x2 hands
-  T(['....|..oC|Co..|....', '....|..oC|Co..|....', '....|..oC|Co..|....', '....|..os|so..|....', '....|..os|so..|....', '....|...o|o...|....']),
-  T(['....|..oC|Co..|....', '....|.oCC|o...|....', '....|oCCo|....|....', '...o|sso.|....|....', '...o|sso.|....|....', '....|oo..|....|....']),
-  T(['....|..oC|Co..|....', '....|...o|CCo.|....', '....|....|oCCo|....', '....|....|.oss|o...', '....|....|.oss|o...', '....|....|..oo|....']),
+const sideArms = [
+  T(['......oCco......', '......oCco......', '......oCco......', '......osso......', '......osso......', '......osso......', '.......oo.......']),
+  T(['......oCco......', '.....oCco.......', '....oCco........', '...osso.........', '...osso.........', '...osso.........', '....oo..........']),
+  T(['......oCco......', '.......oCco.....', '........oCco....', '.........osso...', '.........osso...', '.........osso...', '..........oo....']),
 ];
-const frontLegs = T(['...o|pppo|oppp|o...', '...o|pppo|oppp|o...', '...o|bbbo|obbb|o...', '....|ooo.|.ooo|....']);
-const frontStep = T(['...o|pppo|oppp|o...', '...o|pppo|obbb|o...', '...o|bbbo|.ooo|....', '....|ooo.|....|....']);
-const sideLegs = T(['....|oppp|pppo|....', '....|oppp|ppo.|....', '...o|bbbb|bbo.|....', '....|oooo|oo..|....']);
-const sideStep = T(['....|oppo|oppo|....', '...o|ppo.|.opp|o...', '..ob|bbo.|.obb|o...', '...o|oo..|..oo|....']);
-const legs = (dir, f) => dir < 2 ? (f === 0 ? frontLegs : f === 1 ? frontStep : frontStep.map(flipRow)) : (f === 0 ? sideLegs : sideStep);
-const arms = (dir, f) => dir < 2 ? frontArms(...[[4, 4], [5, 3], [3, 5]][dir === 1 ? [0, 2, 1][f] : f]) : sideArms[f];
+const arms = (dir, f) => dir < 2 ? frontArms(...[[1, 1], [2, 0], [0, 2]][dir === 1 ? [0, 2, 1][f] : f]) : sideArms[f];
 
-// Hair styles: [down, up, left], each [startRow, rows]. '.' keeps what is underneath.
-const shortHair = [
-  [10, T(['....|oooo|oooo|....', '...o|hhhh|hhHh|o...', '..oh|hhhh|hHHh|ho..', '.ohh|hhhh|hhhh|hho.', '.ohh|hhhh|hhhh|hho.',
-          '.ohh|hohh|hhoh|hho.', '.oh.|....|....|.ho.', '.oh.|....|....|.ho.'])],
-  [10, T(['....|oooo|oooo|....', '...o|hhhh|hhhh|o...', '..oh|hhhh|hhhh|ho..', '.ohh|hHHh|hhhh|hho.', '.ohh|hhhh|hhhh|hho.',
-          '.ohh|hhhh|hhhh|hho.', '.ohh|hhhh|hhhh|hho.', '.ohh|hhhh|hhhh|hho.', '.ohh|hhhh|hhhh|hho.', '..oh|hhhh|hhhh|ho..', '...o|hhhh|hhhh|o...'])],
-  [10, T(['....|.ooo|ooo.|....', '....|ohhh|hhhh|o...', '...o|hhhh|hhhh|ho..', '..oh|hhhh|hhHh|hho.', '..oh|hhhh|hHHh|hho.',
-          '..oh|ohhh|hhhh|hho.', '....|..oh|hhhh|hho.', '....|...o|hhhh|hho.', '....|....|ohhh|ho..', '....|....|.ohh|o...'])],
-];
-const longHair = shortHair.map(([y, rows], dir) => [y, [...rows, ...(dir === 0
-  ? T(['.oh.|....|....|.ho.', '.oh.|....|....|.ho.', '.oh.|....|....|.ho.', '.oh.|....|....|.ho.', '.ohh|....|....|hho.', '.ohh|....|....|hho.', '.ohh|....|....|hho.', '..oo|....|....|oo..'])
-  : dir === 1
-  ? T(['..oh|hhhh|hhhh|ho..', '..oh|hhhh|hhhh|ho..', '..oh|hhhh|hhhh|ho..', '..oh|hhhh|hhhh|ho..', '..oh|hhhh|hhhh|ho..', '...o|oooo|oooo|o...'])
-  : T(['....|....|.ohh|o...', '....|....|.ohh|o...', '....|....|ohhh|o...', '....|....|ohhh|o...', '....|....|ohhh|o...', '....|....|.ooo|....']))]]);
-const hairs = { short: shortHair, long: longHair, spiky: shortHair, none: [[0, []], [0, []], [0, []]] };
-const SPIKES = [[3, 6, 9, 12], [3, 6, 9, 12], [6, 9, 12]];
+// Hair styles: [down, up, left], each [startRow, rows]. '.' keeps what is underneath. Rows 4-10 are the crown.
+const TOP = ['.....oooooo.....', '...oohhhHHhoo...', '..ohhhhhhHHhho..', '.ohhhhhhhhhHhho.', '.ohhhhhhhhhhhho.', 'ohhhhhhhhhhhhhho', 'ohhhhhhhhhhhhhho'];
+const TOPB = ['.....oooooo.....', '...oohhhhhhoo...', '..ohhhHHhhhhho..', '.ohhhHHHhhhhhho.', '.ohhhhhhhhhhhho.', 'ohhhhhhhhhhhhhho', 'ohhhhhhhhhhhhhho'];
+const TOPL = ['.....oooooo.....', '...oohhhHHhoo...', '..ohhhhHHhhhho..', '.ohhhhHHhhhhhho.', '.ohhhhhhhhhhhho.', 'ohhhhhhhhhhhhhho', 'ohhhhhhhhhhhhhho'];
+const BACK = n => Array(n).fill('ohhhhhhhhhhhhhho');
+const BANGS = 'ohh.hhh..hhh.hho', BANGSL = 'o.h.hhhhhhhhhhho';
+const hairs = {
+  short: [[4, T([...TOP, BANGS, 'oh............ho', 'oh............ho'])],
+          [4, T([...TOPB, ...BACK(4), '.ohhhhhhhhhhhho.', '..ohhhhhhhhhho..'])],
+          [4, T([...TOPL, BANGSL, '...........ohhho', '...........ohhho', '............ohho', '.............oo.'])]],
+  long: [[4, T([...TOP, BANGS, 'oh............ho', 'oh............ho', ...Array(6).fill('ohh..........hho'), '.oo..........oo.'])],
+         [4, T([...TOPB, ...BACK(10), 'ohhhhhHhhhhhhhho', '.oooooooooooooo.'])],
+         [4, T([...TOPL, BANGSL, ...Array(9).fill('..........ohhhho'), '...........oooo.'])]],
+  bob: [[4, T([...TOP, 'ohhoooooooooohho', 'ohh..........hho', 'ohh..........hho', 'ohh..........hho', 'ohhh........hhho', '.ooo........ooo.'])],
+        [4, T([...TOPB, ...BACK(6), '.ohhhhhhhhhhhho.', '..oooooooooooo..'])],
+        [4, T([...TOPL, '.ooooohhhhhhhhho', ...Array(4).fill('.........ohhhhho'), '..........ooooo.'])]],
+  ponytail: [[4, T([...TOP, BANGS, 'oh............ho', 'oh............ho'])],
+             [4, T([...TOPB, ...BACK(3), '.ohhhhhaahhhhho.', '..ohhhoaaohhho..', '.....ohhhho.....', '.....ohHhho.....', '.....ohHhho.....',
+                    '.....ohhhho.....', '......ohho......', '.......oo.......'])],
+             [4, T([...TOPL, BANGSL, '...........ohhho', '..........oaahho', '..........ohhhho', '...........ohHho', '...........ohhho',
+                    '............ohho', '............ohho', '.............oo.'])]],
+  none: [[0, []], [0, []], [0, []]],
+};
+hairs.spiky = hairs.short;
+// Spikes poke up out of the crown (rows 2-5).
+const SPIKES = [[3, 6, 9, 12], [3, 6, 9, 12], [4, 7, 10, 13]];
 function spikes(g, dir) {
-  for (const x of SPIKES[dir]) { g[8][x] = 'o'; g[9][x - 1] = 'o'; g[9][x] = 'h'; g[9][x + 1] = 'o'; g[10][x] = 'h'; }
+  for (const x of SPIKES[dir]) {
+    g[2][x] = 'o'; g[3][x - 1] = 'o'; g[3][x] = 'h'; g[3][x + 1] = 'o';
+    for (const dx of [-1, 1]) g[4][x + dx] = g[4][x + dx] === '.' ? 'o' : 'h';
+    g[4][x] = 'h'; g[5][x] = 'H';
+  }
 }
 
 // Accessories: [down, up, left], each [startRow, rows] or null.
 const ACC = {
   cap: [
-    [9, T(['....|oooo|oooo|....', '...o|aaaa|aaaa|o...', '..oa|aaaw|waaa|ao..', '.oaa|aaaa|aaaa|aao.', '.oAA|AAAA|AAAA|AAo.', '.ooo|oooo|oooo|ooo.'])],
-    [9, T(['....|oooo|oooo|....', '...o|aaaa|aaaa|o...', '..oa|aaaa|aaaa|ao..', '.oaa|aaaa|aaaa|aao.', '.oaa|aaaa|aaaa|aao.', '.ooo|oAAo|oooo|ooo.'])],
-    [9, T(['....|.ooo|ooo.|....', '....|oaaa|aaaa|o...', '...o|aaaa|aaaa|ao..', '..oa|aaaa|aaaa|aao.', 'ooAA|AAAa|aaaa|aao.', '.ooo|oooo|oooo|ooo.'])],
+    [3, T(['....oooooooo....', '...oaaaaaaaao...', '..oaaaawwaaaao..', '.oaaaaaaaaaaaao.', '.oaaaaaaaaaaaao.', 'oAAAAAAAAAAAAAAo', 'oooooooooooooooo'])],
+    [3, T(['....oooooooo....', '...oaaaaaaaao...', '..oaaaaaaaaaao..', '.oaaaaaaaaaaaao.', '.oaaaaaaaaaaaao.', 'oaaaaaAAAAaaaaao', 'oooooooooooooooo'])],
+    [3, T(['.....oooooooo...', '....oaaaaaaaao..', '...oaawwaaaaaao.', '..oaaaaaaaaaaaao', '..oaaaaaaaaaaaao', 'oAAAAAAaaaaaaaao', 'oooooooooooooooo'])],
   ],
   glasses: [
-    [15, T(['...m|mmm.|.mmm|m...', '...m|..mm|mm..|m...', '...m|..m.|.m..|m...', '...m|mmm.|.mmm|m...'])],
+    [11, T(['...mmmm..mmmm...', '...m..mmmm..m...', '...m..m..m..m...', '...m..m..m..m...', '...mmmm..mmmm...'])],
     null,
-    [15, T(['.mmm|mm..|....|....', '.m..|.mmm|m...|....', '.m..|.m..|....|....', '.mmm|mm..|....|....'])],
+    [11, T(['.mmmm...........', '.m..mmmmm.......', '.m..m...........', '.m..m...........', '.mmmm...........'])],
   ],
   bow: [
-    [9, T(['....|....|.oo.|oo..', '....|....|oaao|aao.', '....|....|oaaA|aao.', '....|....|.oo.|oo..'])],
-    [9, T(['....|....|.oo.|oo..', '....|....|oaao|aao.', '....|....|oaaA|aao.', '....|....|.oo.|oo..'].map(flipRow))],
-    [9, T(['....|....|.oo.|oo..', '....|....|oaao|aao.', '....|....|oaaA|aao.', '....|....|.oo.|oo..'])],
+    [3, T(['.........oo..oo.', '........oaaooaao', '........oaaAAaao', '........oaaooaao', '.........oo..oo.'])],
+    [3, T(['.oo..oo.........', 'oaaooaao........', 'oaaAAaao........', 'oaaooaao........', '.oo..oo.........'])],
+    [3, T(['........oo..oo..', '.......oaaooaao.', '.......oaaAAaao.', '.......oaaooaao.', '........oo..oo..'])],
   ],
   flower: [
-    [10, T(['....|....|...o|ao..', '....|....|..oa|mao.', '....|....|...o|ao..'])],
-    [10, T(['....|....|...o|ao..', '....|....|..oa|mao.', '....|....|...o|ao..'].map(flipRow))],
-    [10, T(['....|....|..oa|o...', '....|....|.oam|ao..', '....|....|..oa|o...'])],
+    [5, T(['...........oo...', '..........oaao..', '.........oamAao.', '..........oaao..', '...........oo...'])],
+    [5, T(['...oo...........', '..oaao..........', '.oaAmao.........', '..oaao..........', '...oo...........'])],
+    [5, T(['.........oo.....', '........oaao....', '.......oamAao...', '........oaao....', '.........oo.....'])],
   ],
   headband: [
-    [13, T(['.oaa|aaaa|aaaa|aao.'])],
-    [13, T(['.oaa|aaaa|aaaa|aao.', '....|...a|A...|....', '....|..aA|.A..|....'])],
-    [13, T(['..oa|aaaa|aaaa|aao.', '....|....|....|.aA.', '....|....|....|..aA'])],
+    [9, T(['oaaaaaaaaaaaaaao', 'oAAAAAAAAAAAAAAo'])],
+    [9, T(['oaaaaaaaaaaaaaao', 'oAAAAAaAAaAAAAAo', '......oaao......', '.....oaAoaAo....', '.....oo..oo.....'])],
+    [9, T(['oaaaaaaaaaaaaaao', 'oAAAAAAAAAAAAaAo', '............oaao', '............oaAo', '.............oo.'])],
   ],
   scarf: [
-    [21, T(['..oa|aaaa|aaaa|ao..', '..oA|aaaa|aaaa|Ao..', '....|....|.oaA|o...', '....|....|.oaA|o...', '....|....|.ooo|....'])],
-    [21, T(['..oa|aaaa|aaaa|ao..', '..oA|aaaa|aaaa|Ao..'])],
-    [21, T(['...o|aaaa|aaaa|o...', '...o|Aaaa|aaaa|o...', '....|....|..oa|Ao..', '....|....|...o|aAo.', '....|....|....|oo..'])],
+    [17, T(['..oaaaaaaaaaao..', '..oAaaaaaaaaAo..', '....oaAo........', '....oaAo........', '....oaao........', '.....oo.........'])],
+    [17, T(['..oaaaaaaaaaao..', '..oAaaaaaaaaAo..'])],
+    [17, T(['...oaaaaaaaao...', '...oAaaaaaaaAo..', '..........oaAo..', '...........oaAo.', '............oo..'])],
   ],
   backpack: [
-    [22, T(['....|A...|...A|....', '....|A...|...A|....', '....|A...|...A|....'])],
-    [22, T(['...o|oooo|oooo|o...', '...o|aaaa|aaaa|o...', '...o|aAAa|aAAa|o...', '...o|aaaa|aaaa|o...', '...o|AAAA|AAAA|o...', '....|oooo|oooo|....'])],
-    [22, T(['....|....|..oo|oo..', '....|....|.oaa|aao.', '....|....|.oaA|aao.', '....|....|.oaa|aao.', '....|....|.oAA|AAo.', '....|....|..oo|oo..'])],
+    [18, T(['....A......A....', '....A......A....', '....A......A....', '....A......A....'])],
+    [17, T(['...oooooooooo...', '..oaaaaaaaaaao..', '..oaAAAAAAAAao..', '..oaAwwAAwwAao..', '..oaaaaaaaaaao..', '..oaaaaaaaaaao..', '..oAAAAAAAAAAo..', '...oooooooooo...'])],
+    [18, T(['..........oooo..', '.........oaaaao.', '.........oaAAao.', '.........oaaaao.', '.........oaaaao.', '.........oAAAAo.', '..........oooo..'])],
+  ],
+  mustache: [
+    [15, T(['....ohhhhhho....', '.....oo..oo.....'])],
+    null,
+    [15, T(['ohhhho..........', '.oo.............'])],
   ],
   // Fox-folk parts: pointed ears (inner ear uses the blush role), a cream muzzle with a dark nose, and a bushy tail.
   ears: [
-    [7, T(['..o.|....|....|.o..', '..oo|....|....|oo..', '..os|o...|...o|so..', '..os|ro..|..or|so..', '..os|rroo|oorr|so..'])],
-    [7, T(['..o.|....|....|.o..', '..oo|....|....|oo..', '..os|o...|...o|so..', '..os|So..|..oS|so..', '..os|SSoo|ooSS|so..'])],
-    [7, T(['....|....|....|.o..', '....|....|....|oo..', '....|....|...o|so..', '....|....|..or|so..', '....|.ooo|oorr|so..'])],
+    [1, T(['..o..........o..', '..oo........oo..', '..oso......oso..', '..osro....orso..', '..osrroooorrso..', '...osssssssso...'])],
+    [1, T(['..o..........o..', '..oo........oo..', '..oso......oso..', '..osSo....oSso..', '..osSSooooSSso..', '...osssssssso...'])],
+    [1, T(['...........o....', '..........oo....', '.........oso....', '.........orso...', '....oooooorrso..', '...osssssssso...'])],
   ],
   muzzle: [
-    [18, T(['....|..wo|ow..|....', '....|.www|www.|....', '....|wwww|wwww|....'])],
+    [15, T(['....wwwoowww....', '...wwwwwwwwww...'])],
     null,
-    [17, T(['.o..|....|....|....', 'owww|....|....|....', '.oww|w...|....|....', '..ow|w...|....|....'])],
+    [15, T(['owww............', '.owww...........'])],
   ],
   tail: [
     null,
-    [24, T(['....|..oo|oo..|....', '....|.ohh|hho.|....', '....|.ohh|hho.|....', '....|.ohH|Hho.|....', '....|..oH|Ho..|....', '....|...o|o...|....'])],
-    [24, T(['....|....|....|.oo.', '....|....|....|ohho', '....|....|...o|hhho', '....|....|...o|hhHo', '....|....|....|oHHo', '....|....|....|.oo.'])],
+    [22, T(['......oooo......', '.....ohhhho.....', '....ohhhhhho....', '....ohhhhhho....', '....ohhHHhho....', '.....ohHHho.....', '......oooo......'])],
+    [20, T(['..........oo....', '.........ohho...', '..........ohhho.', '...........ohhho', '...........ohHHo', '............oHHo', '.............oo.'])],
   ],
 };
+const BEHIND = new Set(['backpack', 'tail']); // drawn behind the arms in the side view
 
-function stamp(g, y0, rows) { rows.forEach((r, dy) => [...r].forEach((ch, x) => { if (ch !== '.') g[y0 + dy][x] = ch; })); }
 // dir: 0 down, 1 up, 2 left. f: 0 stand, 1 step A, 2 step B. Returns 32 rows of role letters.
 function compose(dir, f, look) {
-  const g = Array.from({ length: 32 }, () => Array(16).fill('.'));
-  stamp(g, HEAD, head[dir]); stamp(g, BODY, torso[dir]); stamp(g, LEGS, legs(dir, f)); stamp(g, BODY, arms(dir, f));
-  const [hy, hrows] = hairs[look.hair][dir]; stamp(g, hy, hrows); if (look.hair === 'spiky') spikes(g, dir);
-  for (const a of look.acc) { const part = ACC[a][dir]; if (part) stamp(g, part[0], part[1]); }
+  const g = blank();
+  stamp(g, LAYOUT.head, head[dir]);
+  stamp(g, LAYOUT.shoulder, TORSO[look.top || 'tee'][dir]);
+  stamp(g, LAYOUT.legs, legs(look, dir, f));
+  if (dir === 2) for (const a of look.acc) if (BEHIND.has(a)) stamp(g, ...ACC[a][2]);
+  stamp(g, LAYOUT.shoulder, arms(dir, f));
+  stamp(g, ...hairs[look.hair][dir]); if (look.hair === 'spiky') spikes(g, dir);
+  for (const a of look.acc) { const part = ACC[a][dir]; if (part && !(dir === 2 && BEHIND.has(a))) stamp(g, ...part); }
   return g.map(r => r.join(''));
 }
 const toHex = rows => rows.map(r => [...r].map(ch => ch === '.' ? '0' : (ROLES.indexOf(ch) + 1).toString(16)).join(''));
@@ -136,16 +198,16 @@ function build(name, look, pal) {
 // pal: master palette index per role, in ROLES order:
 //  o   s   S   e   h   H   c   C   p   b   a   A   w   r   m
 const PRESETS = [
-  build('Rowan', { hair: 'short', acc: ['cap'] }, [1, 22, 21, 16, 18, 19, 3, 25, 41, 16, 10, 9, 13, 27, 46]),
-  build('Juniper', { hair: 'long', acc: ['flower'] }, [1, 21, 20, 40, 40, 41, 8, 41, 9, 17, 27, 26, 13, 26, 32]),
-  build('Sorrel', { hair: 'spiky', acc: ['backpack'] }, [1, 22, 21, 16, 30, 31, 7, 35, 17, 16, 19, 18, 13, 27, 31]),
-  build('Wren', { hair: 'long', acc: ['bow'] }, [1, 22, 21, 16, 32, 33, 13, 14, 26, 25, 27, 26, 13, 28, 31]),
-  build('Hazel', { hair: 'short', acc: ['scarf', 'glasses'] }, [1, 20, 19, 16, 17, 18, 45, 44, 46, 16, 31, 30, 13, 26, 46]),
-  build('Elder Moss', { hair: 'short', acc: ['glasses'] }, [1, 21, 20, 16, 47, 13, 18, 17, 39, 16, 31, 30, 13, 26, 5]),
-  build('Pip', { hair: 'spiky', acc: ['headband'] }, [1, 19, 18, 16, 46, 15, 10, 9, 46, 3, 3, 25, 13, 26, 46]),
-  build('Clover', { hair: 'long', acc: ['scarf'] }, [1, 22, 21, 16, 29, 30, 23, 47, 36, 17, 36, 35, 13, 27, 46]),
+  build('Rowan', { hair: 'short', top: 'jacket', acc: ['cap'] }, [1, 22, 21, 16, 18, 19, 3, 25, 41, 16, 10, 9, 13, 27, 46]),
+  build('Juniper', { hair: 'long', top: 'dress', acc: ['flower'] }, [1, 21, 20, 40, 40, 41, 8, 35, 9, 17, 27, 26, 13, 26, 32]),
+  build('Sorrel', { hair: 'spiky', top: 'tee', acc: ['backpack'] }, [1, 22, 21, 16, 30, 31, 7, 8, 17, 16, 19, 18, 13, 27, 31]),
+  build('Wren', { hair: 'ponytail', top: 'overalls', acc: ['bow'] }, [1, 22, 21, 16, 32, 33, 13, 14, 26, 25, 27, 26, 13, 28, 31]),
+  build('Hazel', { hair: 'bob', top: 'tee', acc: ['scarf', 'glasses'] }, [1, 20, 19, 16, 17, 18, 45, 44, 46, 16, 31, 30, 13, 26, 46]),
+  build('Elder Moss', { hair: 'short', top: 'jacket', acc: ['glasses', 'mustache'] }, [1, 21, 20, 16, 47, 13, 39, 40, 18, 16, 31, 30, 33, 26, 5]),
+  build('Pip', { hair: 'spiky', top: 'tee', acc: ['headband'] }, [1, 19, 18, 16, 46, 15, 10, 9, 46, 3, 3, 25, 13, 26, 46]),
+  build('Clover', { hair: 'bob', top: 'dress', acc: ['scarf'] }, [1, 22, 21, 16, 29, 30, 23, 47, 36, 17, 36, 35, 13, 27, 46]),
   // Fox-folk: 'skin' is the fur, 'hair' the tail, 'white' the muzzle and tail tip.
-  build('Ember', { hair: 'none', acc: ['ears', 'muzzle', 'scarf', 'tail'] }, [1, 31, 30, 16, 31, 24, 37, 36, 18, 16, 27, 26, 24, 28, 46]),
+  build('Ember', { hair: 'none', top: 'tee', acc: ['ears', 'muzzle', 'scarf', 'tail'] }, [1, 31, 30, 16, 31, 24, 37, 36, 18, 16, 27, 26, 24, 28, 46]),
 ];
 // Art from letters plus a legend {letter: master palette index}: returns { pal, rows } with rows as slot hex. '.' is transparent.
 function fromLegend(rows, legend) {
@@ -163,4 +225,4 @@ function signpost() {
   return { name: 'Signpost', pal, frames: Array(12).fill(rows) };
 }
 const starterChars = () => [...PRESETS.slice(0, 4), signpost(), PRESETS.find(p => p.name === 'Ember')].map(c => JSON.parse(JSON.stringify(c)));
-module.exports = { PRESETS, ROLE_NAMES, starterChars, compose, fromLegend, signpost };
+module.exports = { PRESETS, ROLE_NAMES, LAYOUT, starterChars, compose, fromLegend, signpost };

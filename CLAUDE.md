@@ -115,8 +115,11 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 ### Style pass: required for the public MVP (see "Look and feel")
 - [x] Grid movement with facing and interact-in-front, validated on the server, with tests. (Touch controls are still under P1.)
 - [x] 16x32 character sprites with 4 directions x 3 frames, plus walk animation with swinging arms, an editor for them, and
-      9 original presets (8 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts) with personality (chibi heads, big eyes, blush, 3 hair styles, and accessories: cap, glasses, bow,
-      flower, headband, scarf, backpack). They are built from parts in `shared/sprites.js`. NPCs use a plot's characters
+      9 original presets (8 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts). Detail pass:
+      characters use rows 1-31 (hair from row 4, head 6-17, body 18-31; `LAYOUT` in `shared/sprites.js`), with 3-row eyes and a
+      highlight, ears, a mouth, blush, shoe highlights, 4 outfits (tee with belt, open jacket, overalls, dress) and 5 hair styles
+      (short, long, spiky, bob, ponytail). Accessories: cap, glasses, bow, flower, headband, scarf, backpack, mustache. Characters
+      cast a soft ground shadow. They are built from parts in `shared/sprites.js`. NPCs use a plot's characters
       (max 16 per plot).
 - [x] First-run "Who will you be?" screen (also opened by "Look"): pick a preset, or draw your own starting from one. Colour slots
       are labelled by role (hair, top...), so recolouring is one click. A custom character is saved in the browser, sent as a

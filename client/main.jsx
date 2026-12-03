@@ -34,7 +34,9 @@ function breathe(rows) {
   let b = rows.length - 1; while (b > 0 && /^0+$/.test(rows[b])) b--;
   const out = [...rows]; for (let y = b - 3; y > 0; y--) out[y] = rows[y - 1]; out[0] = '0'.repeat(16); return out;
 }
-const blink = rows => rows.map((r, y) => [...r].map((ch, x) => (ch === '4' || ch === 'd') && rows[y + 1]?.[x] === '4' ? '2' : ch).join(''));
+// An eye pixel (slot 4) closes when more eye or highlight is below it; a highlight (13) closes above an eye pixel. The bottom row stays as a line.
+const blink = rows => rows.map((r, y) => [...r].map((ch, x) => { const b = rows[y + 1]?.[x];
+  return (ch === '4' && (b === '4' || b === 'd')) || (ch === 'd' && b === '4') ? '2' : ch; }).join(''));
 // Scuba dance emote, derived from the front stand frame using the standard colour roles (1 outline, 2 skin, 7/8 top, 13 white):
 // one paw pinches the nose, the other paw points at the viewer and sways left and right, the body bobs, and bubbles rise.
 const ROLE_HEX = { o: '1', s: '2', c: '7', C: '8', w: 'd' };
@@ -43,11 +45,12 @@ function scuba(rows) {
     const g = rows.map(r => [...r]);
     const stamp = (x0, y0, lines) => lines.forEach((l, dy) => [...l].forEach((ch, dx) => {
       const x = x0 + dx, y = y0 + dy; if (ch !== '.' && x >= 0 && x < 16 && y >= 0 && y < 32) g[y][x] = ROLE_HEX[ch]; }));
-    for (let y = 22; y < 28; y++) { for (const x of [0, 1, 2, 13, 14, 15]) g[y][x] = '0'; g[y][3] = g[y][12] = '1'; } // arms off
-    stamp(5, 17, ['.oooo...', '.osso...', '.osso...', '..oocco.', '....occo', '.....oCo']); // paw on the nose
-    stamp([0, 1, 2, 1][i], 21, ['oooo', 'osso', 'osso', 'occo', 'oCCo', '.oo.']); // swaying paw
+    const { nose, shoulder } = S.LAYOUT;
+    for (let y = shoulder; y < shoulder + 7; y++) { for (const x of [0, 1, 2, 13, 14, 15]) g[y][x] = '0'; g[y][3] = g[y][12] = '1'; } // arms off
+    stamp(5, nose - 1, ['.oooo...', '.osso...', '.osso...', '..oocco.', '....occo', '.....oCo']); // paw on the nose
+    stamp([0, 1, 2, 1][i], shoulder - 1, ['oooo', 'osso', 'osso', 'occo', 'oCCo', '.oo.']); // swaying paw
     const bubble = (x, y) => y !== null && stamp(x, y, ['.o.', 'owo', '.o.']);
-    bubble(13, [4, 2, 0, null][i]); bubble(10, [0, null, 4, 2][i]);
+    bubble(13, [3, 1, -1, null][i]); bubble(11, [-1, null, 3, 1][i]);
     const out = g.map(r => r.join('')); return i % 2 ? breathe(out) : out;
   });
 }
@@ -93,7 +96,9 @@ class View {
   }
   // A character: a 16x32 sprite whose origin is at its feet (bottom centre of its tile), with a name above its head.
   figure(name, fill) {
-    const c = new Container(); c.spr = new Sprite(); c.spr.anchor.set(.5, 1); c.addChild(c.spr); if (name) this.label(c, name, 0, -22, fill); return c;
+    // A soft ground shadow under the feet grounds characters on the tiles.
+    const c = new Container(); c.addChild(new Graphics().ellipse(0, -1, 6, 2).fill({ color: 0x1a1c2c, alpha: .28 }));
+    c.spr = new Sprite(); c.spr.anchor.set(.5, 1); c.addChild(c.spr); if (name) this.label(c, name, 0, -34, fill); return c;
   }
   // f: walk frame (0 stand, 1/2 steps). idle: 0-3 (breathe, blink) used while standing.
   pose(c, set, dir, f, idle = 0) {
@@ -121,7 +126,7 @@ class View {
     }
     for (const [id, a] of this.avatars) if (!seen.has(id)) { a.c.destroy({ children: true }); this.avatars.delete(id); this.skins.delete(id); }
   }
-  say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -30, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
+  say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -44, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
   frame(dt) {
     const now = performance.now() / 1000;
     // NPCs idle: breathe, blink, and now and then glance around before turning back.
