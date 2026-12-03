@@ -40,10 +40,12 @@ const PANTS = {
   front: legRows('..obwbboobbwbo..'), back: legRows('..obbbboobbbbo..'),
   side: [T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....oppppo.....',
             '....obbbbbo.....', '...obwbbbbo.....', '...oooooooo.....']),
-         T(['....oppppppo....', '....opppoppo....', '...oppo..oppo...', '..oppo....oppo..', '.oppo......obbo.', '.oppo.....obwbo.',
-            '.obbbo....ooooo.', 'obwbbo..........', 'oooooo..........']), // running stride, back heel kicked up
-         T(['....oppppppo....', '....oppppppo....', '.....opppppo....', '.....oppppo.....', '.....oppppo.....', '.....obbbbo.....',
-            '....obwbbbo.....', '....ooooooo.....', '................'])],
+         // Running stride: the front leg reaches forward to a planted shoe, the back leg pushes off with the heel up.
+         T(['....oppppppo....', '...opppppppo....', '..opppppopppo...', '..oppppo.opppo..', '.opppo....oppbo.', '.oppo.....obwbbo',
+            'obbbbo.....oooo.', 'owbbbbo.........', 'ooooooo.........']),
+         // Passing: the supporting leg straight under the body, the other foot tucked up behind it.
+         T(['....oppppppo....', '....oppppppo....', '....opppppppo...', '.....oppppoppo..', '.....oppppoobbo.', '.....oppppobwbo.',
+            '....obbbbbooooo.', '...obwbbbbo.....', '...oooooooo.....'])],
 };
 const SKIRT = {
   front: T(['..occcccccccco..', '..oCccccccccCo..', '.oCcCcCcCcCcCco.', '..oooooooooooo..', '....oso..oso....', '....oso..oso....',
