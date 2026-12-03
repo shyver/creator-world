@@ -1,0 +1,5 @@
+# DOMAIN comes from .env. Caddy gets and renews the certificate, redirects HTTP to HTTPS and passes WebSocket upgrades through.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:2567
+}

@@ -1,0 +1,30 @@
+# Production: Caddy terminates TLS (automatic Let's Encrypt certificates) and proxies HTTP and WebSockets to the app.
+# Usage: cp .env.example .env, fill it in, then: docker compose up -d --build
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      TRUST_PROXY: "1" # Caddy is the one proxy in front, so req.ip is the real client
+    volumes:
+      - data:/data
+    stop_grace_period: 15s # shutdown drains rooms and flushes the database
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [app]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN} # read from .env; Caddy gets nothing else (not ADMIN_KEY)
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

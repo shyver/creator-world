@@ -59,6 +59,7 @@ Plain JS, Node 20, no TypeScript, no monorepo.
 - `server/seed.js`: hub map and starter tiles.
 - `client/main.jsx`: React UI and a PixiJS renderer in one file. It is bundled to `public/app.js` (a git-ignored build output).
 - `test/smoke.js`: end-to-end smoke test. It spawns the server on port 2999 with a temp `DATA_DIR`.
+- Deploy: `Dockerfile`, `docker-compose.yml` + `Caddyfile` (TLS), `.env.example`; how-to in `docs/DEPLOY.md`.
 
 ## Commands
 ```
@@ -98,8 +99,11 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       per plot, and the database keeps all of them. Tested by restarting the server in `test/smoke.js`. The users and sessions tables exist
       but are not used yet.
 - [ ] **Backups.** Scheduled snapshots of the DB to off-box storage, plus a documented, tested restore.
-- [ ] **Deployable.** A Dockerfile or documented host setup, behind TLS (HTTPS/WSS). `trust proxy` configured
+- [~] **Deployable.** A Dockerfile or documented host setup, behind TLS (HTTPS/WSS). `trust proxy` configured
       so the rate limit uses the real client IP. `/healthz` endpoint. Graceful shutdown flushes data.
+      Done: `Dockerfile`, `docker-compose.yml` with Caddy (automatic HTTPS/WSS), `Caddyfile`, `.env.example`, `docs/DEPLOY.md`;
+      `TRUST_PROXY` env; `/healthz` (503 while stopping); SIGTERM/SIGINT/IPC `'shutdown'` drains rooms and flushes (tested).
+      Left: build the image and try the Compose setup on a real host with a domain (Docker was not available when it was written).
 - [ ] **Security hardening.** Admin auth moves from a header key in a `prompt()` to an admin role on real accounts,
       with constant-time compare until then. Security headers (helmet-style CSP, no inline-script needs).
       Per-message rate limits on room messages (`op`, `input`, `talk`). Payload size limits are reviewed.
@@ -178,7 +182,7 @@ Do not build these without an explicit go-ahead.
 ## Known quirks (verified 2026-12-02)
 - `npm test` passes. The test output contains expected `onAuth failed` / `Not published` traces from negative cases.
 - The client bundle is about 800 KB minified (Pixi + React). That is acceptable for now; revisit when we add a loading screen.
-- Rate limiting is per `req.ip`, in memory, and resets every minute. Behind a proxy all users share one bucket until `trust proxy` is set.
+- Rate limiting is per `req.ip`, in memory, and resets every minute. Behind a proxy, set `TRUST_PROXY` (Compose sets 1) or all users share one bucket.
 - `/api/worlds` is fetched on every room join to find the live version number.
 - In the desktop app's browser pane, the page only draws frames while the pane is visible. Show it before taking screenshots,
   because a hidden pane gives stale frames. The pane also runs at a device pixel ratio of 1.5, so screenshots can be cropped.

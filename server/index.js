@@ -2,9 +2,11 @@ const path = require('path'), http = require('http'), crypto = require('crypto')
 const { Server, Room } = require('@colyseus/core');
 const { WebSocketTransport } = require('@colyseus/ws-transport');
 const { makeCats, tickCats, petCat, catView } = require('./cats');
-const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, KEEP } = require('./store');
+const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, ping, KEEP } = require('./store');
 
 const PORT = +process.env.PORT || 2567, ADMIN_KEY = process.env.ADMIN_KEY || '';
+// Behind a reverse proxy, TRUST_PROXY makes req.ip the real client IP (for the rate limit): a hop count (1) or a subnet list.
+const TRUST_PROXY = process.env.TRUST_PROXY ? (/^\d+$/.test(process.env.TRUST_PROXY) ? +process.env.TRUST_PROXY : process.env.TRUST_PROXY) : false;
 const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const rand = n => crypto.randomBytes(n).toString('hex');
 const clone = o => JSON.parse(JSON.stringify(o));
@@ -107,7 +109,9 @@ class PlotRoom extends Room {
   }
 }
 
-const app = express(); app.use(express.json({ limit: '20kb' }));
+const app = express(); app.set('trust proxy', TRUST_PROXY); app.use(express.json({ limit: '20kb' }));
+let stopping = false; // /healthz answers 503 while shutting down so a load balancer stops sending traffic
+app.get('/healthz', (req, res) => { try { ping(); res.status(stopping ? 503 : 200).json({ ok: !stopping }); } catch { res.status(503).json({ ok: false }); } });
 app.use(express.static(path.join(__dirname, '..', 'public')));
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
 app.use('/api', (req, res, next) => { const n = (hits.get(req.ip) || 0) + 1; hits.set(req.ip, n); n > 120 ? res.status(429).json({ error: 'Slow down' }) : next(); });
@@ -161,10 +165,19 @@ app.post('/api/admin/:id/:action', admin, (req, res) => {
 });
 
 const server = http.createServer(app);
-const game = new Server({ transport: new WebSocketTransport({ server, maxPayload: 64 * 1024 }) });
+const game = new Server({ gracefullyShutdown: false, transport: new WebSocketTransport({ server, maxPayload: 64 * 1024 }) });
 class Guarded extends PlotRoom {
   onAuth(c, o) { if (db.plots[this.plotId]?.hidden && this.mode === 'live') return false; return super.onAuth(c, o); }
 }
 game.define('plot', Guarded).filterBy(['plotId', 'mode', 'v']);
-for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { close(); process.exit(0); }); // write pending changes, then stop
+// Graceful shutdown: stop taking connections, let rooms dispose, write pending changes, then exit. A stuck room cannot block it.
+async function shutdown(code = 0) {
+  if (stopping) return; stopping = true; console.log('Shutting down');
+  setTimeout(() => { close(); process.exit(code || 1); }, 5000).unref();
+  try { await game.gracefullyShutdown(false); } catch (e) { console.error(e); }
+  close(); process.exit(code);
+}
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => shutdown());
+process.on('message', m => m === 'shutdown' && shutdown()); // for tests and process managers without signals (Windows)
+process.on('uncaughtException', e => { console.error(e); shutdown(1); });
 game.listen(PORT).then(() => console.log(`Creator World on http://localhost:${PORT}` + (ADMIN_KEY ? '' : ' (set ADMIN_KEY to enable review)')));

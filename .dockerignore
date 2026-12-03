@@ -1,0 +1,10 @@
+node_modules
+data
+public/app.js
+.git
+.env
+.env.*
+!.env.example
+.claude
+docs
+test

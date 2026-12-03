@@ -12,7 +12,7 @@ fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ reports: [], plo
     npcs: [{ x: 1, y: 1, tile: 5, name: 'N', text: 't', requires: '', lockedText: '', gives: '', choices: [] }] } } } }));
 
 // The server prints other lines first (the world.json import), so wait for the listening line.
-const start = () => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k' }, stdio: ['ignore', 'pipe', 'inherit'] });
+const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
   s.ready = new Promise(r => s.stdout.on('data', d => /Creator World on/.test(d) && r())); return s; };
 let srv = start();
 const sleep = ms => new Promise(r => setTimeout(r, ms)), owner = 'o'.repeat(32), other = 'x'.repeat(32);
@@ -130,11 +130,16 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 200);
   assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
   assert.equal((await api('worlds'))[1].find(w => w.id === id).version, 2, 'versions are numbered');
-  for (const c of [a, v, cat]) c.r.leave();
-  await sleep(1500); srv.kill(); await new Promise(r => srv.once('exit', r)); // writes are batched for 1s
-  srv = start(); await srv.ready;
+  // Graceful shutdown: health check, then stop with a player still connected and a write still batched; nothing is lost.
+  const health = await fetch(URL + '/healthz'); assert.equal(health.status, 200); assert.deepEqual(await health.json(), { ok: true });
+  for (const c of [a, v]) c.r.leave();
+  let left = false; cat.r.onLeave(() => left = true);
+  assert.equal((await api(`plots/${id}/like`, {}, { 'x-token': 'z'.repeat(32) }))[0], 200); // unwritten: flushes are batched for 1s
+  srv.send('shutdown'); const code = await new Promise(r => srv.once('exit', r));
+  assert.equal(code, 0, 'clean exit'); await sleep(100); assert.ok(left, 'connected players are disconnected cleanly');
+  srv = start({ TRUST_PROXY: '1' }); await srv.ready;
   const w = (await api('worlds'))[1].find(w => w.id === id);
-  assert.deepEqual([w.version, w.likes, w.title], [2, 1, 'T'], 'published versions and likes survive a restart');
+  assert.deepEqual([w.version, w.likes, w.title], [2, 2, 'T'], 'published versions and likes survive a restart, even the last batched write');
   assert.equal((await api('mine', undefined, { 'x-token': owner }))[1][0].status, 'live');
   assert.equal((await api('admin/queue', undefined, { 'x-admin': 'k' }))[1].reports[0].reason, 'looks odd', 'reports survive');
   const back = await join({ plotId: id, mode: 'draft', v: 0, token: owner, name: 'Ann' }), bd = back.log.init[0].data;
@@ -142,6 +147,10 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0, token: legacy }); assert.equal(old2.log.init[0].data.schema, 3, 'imported plots survive');
   const live2 = await join({ plotId: id, mode: 'live', v: 2, token: other, name: 'Bob' }); assert.equal(live2.log.init[0].data.npcs[0].char, 2);
   for (const c of [back, old2, live2]) c.r.leave();
+  // Behind a proxy (TRUST_PROXY=1) the rate limit counts each real client IP from X-Forwarded-For, not the proxy.
+  const xff = ip => ({ 'x-forwarded-for': ip });
+  let s429 = 0; for (let i = 0; i < 125; i++) if ((await api('worlds', undefined, xff('203.0.113.7')))[0] === 429) s429++;
+  assert.ok(s429 >= 4, 'one client is limited'); assert.equal((await api('worlds', undefined, xff('203.0.113.8')))[0], 200, 'another client is not');
   // Published versions cannot be changed or deleted, even directly in the database.
   const sql = new (require('better-sqlite3'))(path.join(dir, 'world.db'));
   assert.equal(sql.prepare('SELECT COUNT(*) c FROM versions').get().c, 2);

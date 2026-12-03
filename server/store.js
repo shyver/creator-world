@@ -67,6 +67,7 @@ let timer = null;
 function flush() { clearTimeout(timer); timer = null; if (!sql.open) return; write(); dirty.clear(); savedReports = db.reports.length; }
 // save(id) marks a plot changed; save() alone flushes new reports. Writes are batched for up to a second.
 const save = id => { if (id) dirty.add(id); timer ||= setTimeout(flush, 1000); };
-const close = () => { flush(); sql.close(); };
+const close = () => { if (sql.open) { flush(); sql.close(); } };
+const ping = () => sql.prepare('SELECT 1').get();
 const versionCount = id => sql.prepare('SELECT COUNT(*) c FROM versions WHERE plot = ?').get(id).c;
-module.exports = { db, save, flush, close, versionCount, KEEP };
+module.exports = { db, save, flush, close, ping, versionCount, KEEP };

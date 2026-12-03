@@ -7,6 +7,8 @@
     npm test
 Windows PowerShell: `$env:ADMIN_KEY="pick-a-long-secret"; npm start`
 
+To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own proxy), see [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## Demo loop (use this to pitch)
 1. On first visit, pick a character or draw your own (Look reopens it). My plot > Claim a free plot.
 2. Draw a tile, paint at least 40% of the ground (brush 8).
@@ -24,7 +26,8 @@ a first-run screen to pick a character or draw your own, a character editor with
 a 48-colour palette, a handheld-style camera (about 16x12 tiles, crisp pixels),
 pixel editor (JSON import/export), three map layers (ground, objects, and an above layer drawn over players),
 framed dialogue box with typewriter text and a choice list, collision, doors,
-NPCs with up to 3 choices and item gates, live co-building, manual review, immutable published versions, likes, reports, delist.
+NPCs with up to 3 choices and item gates, live co-building, manual review, immutable published versions, likes, reports, delist,
+a Dockerfile and Compose setup with automatic HTTPS, `/healthz`, a proxy-aware rate limit (`TRUST_PROXY`) and a graceful shutdown that saves everything.
 
 ## What is out (on purpose)
 Paid land, auctions, burn events, exploration unlocks, Patreon links, VIP zones, Discord/Google login, hub shards,
@@ -42,8 +45,7 @@ JSON arrays (stored as JSON in SQLite) instead of binary tiles; plain JS instead
 | SQLite, single process | Will not reach ~1k concurrent until load tested; a crash can lose about 1 s of edits | Load test |
 | No undo | A wrong big brush stroke is permanent | Undo stack |
 | Weak moderation | Chat and names are unfiltered | Filters, bans, audit trail |
-| Behind a proxy all users share one rate limit | False "Slow down" errors | Configure trusted proxy |
-| No HTTPS or backups | Unsafe to expose as is | Host with TLS, scheduled backups of data/world.db |
+| No backups | A lost disk loses every plot | Scheduled off-box snapshots of data/world.db |
 
 ## Pitch to creators
 "Draw your own land in the browser, give its characters a story, and invite people in. No download, no code, your name on the gate."
