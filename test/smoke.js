@@ -1,4 +1,4 @@
-const { spawn } = require('child_process'), assert = require('assert'), os = require('os'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { spawn } = require('child_process'), http = require('http'), assert = require('assert'), os = require('os'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { Client } = require('colyseus.js');
 const { PRESETS } = require('../shared/sprites');
 const PORT = 2999, URL = 'http://localhost:' + PORT, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-'));
@@ -12,12 +12,22 @@ fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ reports: [], plo
     npcs: [{ x: 1, y: 1, tile: 5, name: 'N', text: 't', requires: '', lockedText: '', gives: '', choices: [] }] } } } }));
 
 // The server prints other lines first (the world.json import), so wait for the listening line.
-const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
+// A fake OAuth provider stands in for Discord: code 'good' with secret 'sec' gives a token, the token gives a profile.
+const FAKE = 2998, fake = http.createServer((req, res) => { let body = ''; req.on('data', d => body += d); req.on('end', () => {
+  const send = o => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
+  if (req.url === '/discord/token') { const f = new URLSearchParams(body); fake.form = f; return send(f.get('client_secret') === 'sec' && f.get('code') === 'good' ? { access_token: 'at' } : { error: 'invalid_grant' }); }
+  if (req.url === '/discord/me') return send(req.headers.authorization === 'Bearer at' ? { id: 'd123', username: 'disco_user', global_name: 'Disco' } : {});
+  res.statusCode = 404; res.end(); }); }).listen(FAKE);
+const AUTH_ENV = { DEV_LOGIN: '1', DISCORD_CLIENT_ID: 'cid', DISCORD_CLIENT_SECRET: 'sec', OAUTH_TEST_BASE: 'http://localhost:' + FAKE, PUBLIC_URL: URL };
+const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...AUTH_ENV, ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
   s.ready = new Promise(r => s.stdout.on('data', d => /Creator World on/.test(d) && r())); return s; };
 let srv = start();
-const sleep = ms => new Promise(r => setTimeout(r, ms)), owner = 'o'.repeat(32), other = 'x'.repeat(32);
+const sleep = ms => new Promise(r => setTimeout(r, ms)); let owner, other; // session cookies, set once the server is up
 const api = async (u, body, h = {}) => { const r = await fetch(URL + '/api/' + u, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...h }, body: body && JSON.stringify(body) }); return [r.status, await r.json()]; };
-async function join(o) { const r = await new Client('ws://localhost:' + PORT).joinOrCreate('plot', o); const log = {};
+// Accounts: DEV_LOGIN gives a session cookie for any name. join(options, cookie) joins as that account (the cookie rides the upgrade).
+const cookieOf = r => (r.headers.getSetCookie().find(c => c.startsWith('cw_session=')) || '').split(';')[0];
+const loginAs = async (who, h = {}) => cookieOf(await fetch(`${URL}/auth/dev?as=${who}`, { redirect: 'manual', headers: h }));
+async function join(o, cookie) { const r = await new Client('ws://localhost:' + PORT, cookie && { headers: { cookie } }).joinOrCreate('plot', o); const log = {};
   for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'flags', 'chat', 'face', 'skin', 'skins', 'cats', 'pet']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
 const me = (log, name) => log.state.at(-1).find(e => e[1] === name); // [id, name, x, y, dir, avatar]
 const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep(ms); r.send('input', { dx: 0, dy: 0 }); await sleep(300); };
@@ -56,19 +66,46 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal(R.guestName(() => 0), 'SoggyPossum'); const rolls = [.81, .62, 0, 0]; assert.equal(R.guestName(() => rolls.shift()), 'SoggyPossum', 'SuspiciousCryptid is too long: re-rolled');
   await srv.ready;
 
+  // Accounts. Guests can walk and visit but not claim, like, report, join a team or build.
+  for (const [u, b] of [['claim', { title: 'x' }], ['join-team', { invite: 'inv' }], ['plots/old1/like', {}], ['plots/old1/report', { reason: 'r' }], ['attach', {}]])
+    assert.equal((await api(u, b))[0], 401, u + ' needs a login');
+  assert.deepEqual((await api('me'))[1], { user: null, providers: ['discord', 'dev'], legacy: 0 }, 'only configured providers are offered');
+  // Discord login through the fake provider: state cookie, code exchange, profile, then our own session cookie.
+  const go1 = await fetch(URL + '/auth/discord', { redirect: 'manual' }), to = new globalThis.URL(go1.headers.get('location'));
+  assert.equal(to.origin + to.pathname, `http://localhost:${FAKE}/discord/auth`);
+  assert.equal(to.searchParams.get('redirect_uri'), URL + '/auth/discord/callback'); assert.equal(to.searchParams.get('scope'), 'identify');
+  const state = to.searchParams.get('state'), stateCookie = go1.headers.getSetCookie()[0].split(';')[0];
+  const bad = await fetch(`${URL}/auth/discord/callback?code=good&state=wrong`, { redirect: 'manual', headers: { cookie: stateCookie } });
+  assert.equal(bad.headers.get('location'), '/?login=failed'); assert.equal(cookieOf(bad), '', 'a wrong state never logs in');
+  const ok = await fetch(`${URL}/auth/discord/callback?code=good&state=${state}`, { redirect: 'manual', headers: { cookie: stateCookie } });
+  assert.equal(ok.headers.get('location'), '/'); assert.equal(fake.form.get('redirect_uri'), URL + '/auth/discord/callback');
+  const sc = ok.headers.getSetCookie().find(c => c.startsWith('cw_session='));
+  assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Lax/); assert.doesNotMatch(sc, /Secure/, 'plain HTTP: no Secure flag');
+  const disco = cookieOf(ok); assert.deepEqual((await api('me', undefined, { cookie: disco }))[1].user, { name: 'Disco', provider: 'discord' });
+  assert.equal((await fetch(URL + '/auth/logout', { method: 'POST', headers: { cookie: disco } })).status, 200);
+  assert.equal((await api('me', undefined, { cookie: disco }))[1].user, null, 'logout ends the session');
+  owner = await loginAs('ann'); other = await loginAs('bob');
+
+  // A plot claimed before logins belongs to a browser token. A logged-in player attaches that token once.
+  const lee = await loginAs('lee'), lt = { cookie: lee, 'x-token': legacy };
+  await assert.rejects(join({ plotId: 'old1', mode: 'draft', v: 0 }, lee), 'not attached yet');
+  assert.equal((await api('me', undefined, lt))[1].legacy, 1);
+  assert.deepEqual(await api('attach', {}, lt), [200, { plots: 1 }]);
+  assert.equal((await api('attach', {}, lt))[0], 400, 'attach works once'); assert.equal((await api('me', undefined, lt))[1].legacy, 0);
+  assert.equal((await api('claim', { title: 'x' }, { cookie: lee }))[0], 400, 'one plot per account');
   // Old saves are upgraded on load.
-  const old = await join({ plotId: 'old1', mode: 'draft', v: 0, token: legacy });
+  const old = await join({ plotId: 'old1', mode: 'draft', v: 0 }, lee);
   const od = old.log.init[0].data;
   assert.ok(od.chars.length > 0, 'legacy plot gets starter characters');
   assert.equal(od.npcs[0].char, 1); assert.equal(od.npcs[0].tile, undefined); assert.equal(od.above.length, 4096, 'legacy plot gets an above layer');
   assert.deepEqual(od.tiles[0].pal, [...Array(15).keys()].map(i => i + 1), 'legacy tile keeps its colours'); assert.equal(od.schema, 3);
   old.r.leave();
 
-  const [, { id }] = await api('claim', { title: 'T', name: 'Ann' }, { 'x-token': owner });
-  await assert.rejects(join({ plotId: id, mode: 'draft', v: 0, token: other }));
-  await assert.rejects(join({ plotId: id, mode: 'live', v: 0, token: other }));
-  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 400);
-  const a = await join({ plotId: id, mode: 'draft', v: 0, token: owner, name: 'Ann' });
+  const [, { id }] = await api('claim', { title: 'T', name: 'Ann' }, { cookie: owner });
+  await assert.rejects(join({ plotId: id, mode: 'draft', v: 0 }, other));
+  await assert.rejects(join({ plotId: id, mode: 'live', v: 0 }));
+  assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 400);
+  const a = await join({ plotId: id, mode: 'draft', v: 0, name: 'Ann' }, owner);
   const nChars = a.log.init[0].data.chars.length;
   a.r.send('op', { type: 'paint', layer: 'ground', id: 1, cells: [...Array(4096).keys()] });
   a.r.send('op', { type: 'npc', npc: { x: 33, y: 32, char: 2, name: 'K', text: 'take', gives: 'key', choices: [], emote: 'scuba' } });
@@ -82,11 +119,11 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   a.r.send('op', { type: 'char', id: 1, char: { frames: [] } });
   a.r.send('op', { type: 'char', id: nChars + 3, char: PRESETS[0] }); // leaves a gap: rejected
   await sleep(300); assert.equal(a.log.op.length, 4); assert.equal(a.log.notice.length, 5);
-  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 200);
+  assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 200);
   assert.equal((await api(`admin/${id}/approve`, {}))[0], 403);
   assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
 
-  const v = await join({ plotId: id, mode: 'live', v: 1, token: other, name: 'Bob', avatar: 3 });
+  const v = await join({ plotId: id, mode: 'live', v: 1, name: 'Bob', avatar: 3 });
   const init = v.log.init[0].data;
   assert.equal(init.npcs[0].text, undefined, 'logic must stay on server');
   assert.equal(init.npcs[0].char, 2); assert.equal(init.chars.length, nChars + 1); assert.equal(init.above[roof[0]], 3);
@@ -113,39 +150,41 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   v.r.send('skin', { frames: [] }); await sleep(200); assert.ok(v.log.notice.some(n => /rejected/.test(n)));
   const mine = { ...PRESETS[7], name: 'Bobby' }; v.r.send('skin', mine); await sleep(200);
   assert.equal(v.log.skin.at(-1).char.name, 'Bobby');
-  const cat = await join({ plotId: id, mode: 'live', v: 1, token: 'c'.repeat(32), name: 'Cat' });
+  const cat = await join({ plotId: id, mode: 'live', v: 1, name: 'Cat' });
   assert.equal(cat.log.skins[0][0][1].name, 'Bobby', 'late joiners receive existing custom characters');
   v.r.send('look', 5); await sleep(200); assert.equal(me(v.log, 'Bob')[5], 5); assert.equal(cat.log.skin.at(-1).char, null);
 
   // The hub room has cats; plots do not. Updates arrive as the cats move.
-  const hubber = await join({ plotId: 'hub', mode: 'live', v: 0, token: 'h'.repeat(32), name: 'Hal' });
+  const hubber = await join({ plotId: 'hub', mode: 'live', v: 0, name: 'Hal' });
   assert.equal(hubber.log.cats[0].length, R.CATS.count); assert.ok(!v.log.cats, 'no cats in player plots');
   await sleep(1500); assert.ok(hubber.log.cats.length > 1, 'cat updates are sent'); hubber.r.leave();
 
   // Storage: world.json was imported into SQLite once and kept as a backup, and everything survives a restart.
   assert.ok(fs.existsSync(path.join(dir, 'world.db')), 'SQLite database created');
   assert.ok(fs.existsSync(path.join(dir, 'world.json.migrated')) && !fs.existsSync(path.join(dir, 'world.json')), 'old JSON kept as a backup');
-  assert.equal((await api(`plots/${id}/report`, { reason: 'looks odd' }))[0], 200);
-  assert.equal((await api(`plots/${id}/like`, {}, { 'x-token': other }))[0], 200);
-  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 200);
+  assert.equal((await api(`plots/${id}/report`, { reason: 'looks odd' }, { cookie: other }))[0], 200);
+  assert.equal((await api(`plots/${id}/like`, {}, { cookie: other }))[0], 200);
+  assert.equal((await api(`plots/${id}/like`, {}, { cookie: other }))[1].likes, 1, 'one like per account');
+  assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 200);
   assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
   assert.equal((await api('worlds'))[1].find(w => w.id === id).version, 2, 'versions are numbered');
   // Graceful shutdown: health check, then stop with a player still connected and a write still batched; nothing is lost.
   const health = await fetch(URL + '/healthz'); assert.equal(health.status, 200); assert.deepEqual(await health.json(), { ok: true });
   for (const c of [a, v]) c.r.leave();
   let left = false; cat.r.onLeave(() => left = true);
-  assert.equal((await api(`plots/${id}/like`, {}, { 'x-token': 'z'.repeat(32) }))[0], 200); // unwritten: flushes are batched for 1s
+  const zed = await loginAs('zed'); assert.equal((await api(`plots/${id}/like`, {}, { cookie: zed }))[0], 200); // unwritten: flushes are batched for 1s
   srv.send('shutdown'); const code = await new Promise(r => srv.once('exit', r));
   assert.equal(code, 0, 'clean exit'); await sleep(100); assert.ok(left, 'connected players are disconnected cleanly');
   srv = start({ TRUST_PROXY: '1' }); await srv.ready;
   const w = (await api('worlds'))[1].find(w => w.id === id);
   assert.deepEqual([w.version, w.likes, w.title], [2, 2, 'T'], 'published versions and likes survive a restart, even the last batched write');
-  assert.equal((await api('mine', undefined, { 'x-token': owner }))[1][0].status, 'live');
+  assert.equal((await api('mine', undefined, { cookie: owner }))[1][0].status, 'live', 'sessions survive a restart');
+  assert.match((await fetch(`${URL}/auth/dev?as=sam`, { redirect: 'manual', headers: { 'x-forwarded-proto': 'https' } })).headers.get('set-cookie'), /Secure/, 'HTTPS behind the proxy: Secure cookie');
   assert.equal((await api('admin/queue', undefined, { 'x-admin': 'k' }))[1].reports[0].reason, 'looks odd', 'reports survive');
-  const back = await join({ plotId: id, mode: 'draft', v: 0, token: owner, name: 'Ann' }), bd = back.log.init[0].data;
+  const back = await join({ plotId: id, mode: 'draft', v: 0, name: 'Ann' }, owner), bd = back.log.init[0].data;
   assert.equal(bd.ground[4095], 1); assert.equal(bd.above[roof[0]], 3); assert.equal(bd.npcs[0].emote, 'scuba', 'drafts survive');
-  const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0, token: legacy }); assert.equal(old2.log.init[0].data.schema, 3, 'imported plots survive');
-  const live2 = await join({ plotId: id, mode: 'live', v: 2, token: other, name: 'Bob' }); assert.equal(live2.log.init[0].data.npcs[0].char, 2);
+  const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0 }, lee); assert.equal(old2.log.init[0].data.schema, 3, 'imported plots survive');
+  const live2 = await join({ plotId: id, mode: 'live', v: 2, name: 'Bob' }); assert.equal(live2.log.init[0].data.npcs[0].char, 2);
   for (const c of [back, old2, live2]) c.r.leave();
   // Behind a proxy (TRUST_PROXY=1) the rate limit counts each real client IP from X-Forwarded-For, not the proxy.
   const xff = ip => ({ 'x-forwarded-for': ip });

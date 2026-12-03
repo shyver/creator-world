@@ -55,7 +55,8 @@ Plain JS, Node 20, no TypeScript, no monorepo.
   in-memory `db` object and calls `save(plotId)` after a change (`save()` alone for reports). `flush()` writes the changed plots, new
   versions and new reports in one transaction, batched for up to 1s. An old `world.json` is imported once on start and renamed to
   `world.json.migrated`. Tables: plots (meta JSON, draft, pending), versions (insert-only, enforced by triggers), reports,
-  users and sessions (empty until real identity lands), meta.
+  users (with `attached`) and sessions (hashed ids), meta.
+- `server/auth.js`: login routes (`/auth/:provider`, its callback, `/auth/dev`, `/auth/logout`) and `userOf(req)` from the session cookie.
 - `server/seed.js`: hub map and starter tiles.
 - `client/main.jsx`: React UI and a PixiJS renderer in one file. It is bundled to `public/app.js` (a git-ignored build output).
 - `test/smoke.js`: end-to-end smoke test. It spawns the server on port 2999 with a temp `DATA_DIR`.
@@ -68,7 +69,7 @@ npm run build        # client bundle -> public/app.js (rebuild after any client/
 npm test             # must print ALL TESTS PASSED; the stack traces before it are expected negative cases
 npm start            # http://localhost:2567 ; set ADMIN_KEY to enable the Review panel
 ```
-Preview in the app's browser pane: `.claude/launch.json` config `creator-world` (ADMIN_KEY=dev-admin-key, local only).
+Preview in the app's browser pane: `.claude/launch.json` config `creator-world` (ADMIN_KEY=dev-admin-key and DEV_LOGIN=1, local only).
 
 ## Rules for working here
 1. **Server-authoritative always.** Never trust the client for movement, permissions, flags/items,
@@ -90,10 +91,14 @@ Preview in the app's browser pane: `.claude/launch.json` config `creator-world` 
 Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; it is the roadmap.
 
 ### P0: blockers. We cannot go public without these.
-- [ ] **Real identity.** Discord and/or Google OAuth with our own session cookie (httpOnly, secure, sameSite).
+- [~] **Real identity.** Discord and/or Google OAuth with our own session cookie (httpOnly, secure, sameSite).
       Guests can still walk and visit, but claiming, liking, reporting, and building need a login. Migrate existing
       browser-token plots by letting a logged-in user "attach" the current browser token once.
       One free plot per account, one like per account.
+      Done: `server/auth.js` (Discord + Google code flow with a state cookie, scopes identify / openid profile, no email), session
+      cookie `cw_session` (httpOnly, SameSite=Lax, Secure over HTTPS, 30 days, only its hash stored), `DEV_LOGIN=1` for local use,
+      identities `u:<account id>` in plots, rooms read the cookie on the WebSocket upgrade, `/api/me`, `/api/attach` (once per account),
+      and tests with a fake provider. Left: try both real providers with registered apps (needs the user's client IDs and secrets).
 - [x] **Durable storage.** SQLite (better-sqlite3, WAL) behind the same `store.js` surface, with a one-time import from `world.json`.
       Published versions are numbered for good (`n`) and the database refuses to change or delete them. Memory keeps the last 5
       per plot, and the database keeps all of them. Tested by restarting the server in `test/smoke.js`. The users and sessions tables exist

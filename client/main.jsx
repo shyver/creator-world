@@ -11,10 +11,11 @@ const mirrorRows = rows => rows.map(r => [...r].reverse().join(''));
 const mem = {};
 const get = k => { try { return localStorage.getItem(k) ?? mem[k]; } catch { return mem[k]; } };
 const set = (k, v) => { mem[k] = v; try { localStorage.setItem(k, v); } catch {} };
-let token = get('token'); if (!token) { token = [...crypto.getRandomValues(new Uint8Array(24))].map(b => b.toString(16).padStart(2, '0')).join(''); set('token', token); }
+// The pre-login browser token. Accounts replaced it; it is only sent so a logged-in player can attach its old plots once.
+const token = get('token') || '';
 const api = async (url, body, headers = {}) => {
   const r = await fetch('/api/' + url, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', 'x-token': token, ...headers }, body: body && JSON.stringify(body) });
-  const j = await r.json(); if (!r.ok) throw new Error(j.error); return j;
+  const j = await r.json(); if (!r.ok) throw Object.assign(new Error(j.error), { status: r.status }); return j;
 };
 const colyseus = new Client(location.origin.replace(/^http/, 'ws'));
 
@@ -76,7 +77,7 @@ class View {
     this.app.ticker.add(t => this.frame(t.deltaMS / 1000));
   }
   load(d) {
-    this.setCats([]); // cats belong to the hub room; a new room sends its own
+    this.setCats([]); this.floaters.forEach(f => f.t.destroy()); this.floaters = []; // cats (and their z and hearts) belong to the hub room
     this.d = d; this.textures = d.tiles.map(t => tex(tileCanvas(t))); this.charTex = (d.chars || []).map(charTextures);
     this.draw();
   }
@@ -397,6 +398,7 @@ function Dialog({ d, onChoose, onClose, bind }) {
   </>;
 }
 
+const LOGIN_LABEL = { discord: 'Continue with Discord', google: 'Continue with Google', dev: 'Dev login (local only)' };
 function App() {
   const host = useRef(), view = useRef(), room = useRef(), keys = useRef(new Set());
   const [ready, setReady] = useState(false), [name, setName] = useState(() => { const n = get('name'); if (n && !/^Guest\d*$/.test(n)) return n; const g = R.guestName(); set('name', g); return g; }); // kept across visits; old 'Guest123' defaults get a new name
@@ -412,7 +414,12 @@ function App() {
   const dialogRef = useRef(null), dialogKey = useRef(null), lastSent = useRef(''); dialogRef.current = dialog;
   const editing = info?.mode === 'draft'; const [building, setBuilding] = useState(true);
   const toast = m => { setNotice(m); setTimeout(() => setNotice(''), 5000); };
-  const guard = fn => async () => { try { await fn(); } catch (e) { toast(e.message); } };
+  // A 401 means the action needs an account: show the login choices instead of an error.
+  const guard = fn => async () => { try { await fn(); } catch (e) { e.status === 401 ? setPanel({ kind: 'login', why: true }) : toast(e.message); } };
+  const [me, setMe] = useState(null); // { user, providers, legacy }
+  const loadMe = () => api('me').then(setMe, () => setMe({ user: null, providers: [], legacy: 0 }));
+  useEffect(() => { loadMe(); if (/[?&]login=failed/.test(location.search)) { toast('Login failed. Please try again.'); history.replaceState(null, '', '/'); } }, []);
+  const logout = guard(async () => { await fetch('/auth/logout', { method: 'POST' }); await loadMe(); go('hub'); });
 
   useEffect(() => { const v = new View(); v.init(host.current).then(() => { view.current = v; setReady(true); }); }, []);
   useEffect(() => {
@@ -422,7 +429,7 @@ function App() {
       try {
         const version = (await api('worlds')).find(w => w.id === where.plotId)?.version || 0;
         const l = lookRef.current;
-        r = await colyseus.joinOrCreate('plot', { ...where, v: where.mode === 'live' ? version : 0, name, token, avatar: l?.preset ?? 0 });
+        r = await colyseus.joinOrCreate('plot', { ...where, v: where.mode === 'live' ? version : 0, name, avatar: l?.preset ?? 0 });
         if (dead) return r.leave(); room.current = r;
         if (l?.custom) r.send('skin', l.custom);
         r.onMessage('skins', list => list.forEach(([id, c]) => v.setSkin(id, c))); r.onMessage('skin', m => v.setSkin(m.id, m.char));
@@ -484,6 +491,8 @@ function App() {
       <b>{info ? `${info.title} · by ${info.owner}${editing ? ' · DRAFT' : ''}` : 'Connecting…'}</b>
       <input value={name} maxLength="16" onChange={e => { setName(e.target.value); set('name', e.target.value); }} title="Name (applies on next world)" />
       <button onClick={() => go('hub')}>Hub</button><button onClick={openWorlds}>Worlds</button><button onClick={openMine}>My plot</button><button onClick={openAdmin}>Review</button>
+      {me && (me.user ? <button title={`Logged in with ${me.user.provider}`} onClick={logout}>Log out {me.user.name}</button>
+        : <button className="primary" onClick={() => setPanel({ kind: 'login' })}>Log in</button>)}
       <button title="Choose your character" onClick={() => setPanel({ kind: 'look' })}>Look</button>
       {where.plotId !== 'hub' && !editing && <><button onClick={guard(async () => toast('Likes: ' + (await api(`plots/${where.plotId}/like`, {})).likes))}>♥ Like</button>
         <button onClick={guard(async () => { const reason = prompt('What is wrong?'); if (reason) { await api(`plots/${where.plotId}/report`, { reason }); toast('Reported.'); } })}>Report</button></>}
@@ -517,11 +526,21 @@ function App() {
     {panel && panel.kind !== 'look' && <div className="modal"><div className="box col">
       {panel.kind === 'worlds' && <><h3>Worlds</h3>{panel.list.length === 0 && <p>No published worlds yet. Be the first.</p>}
         {panel.list.map(w => <button key={w.id} onClick={() => go(w.id)}>{w.title} · by {w.owner} · ♥ {w.likes}</button>)}</>}
-      {panel.kind === 'mine' && <><h3>My plot</h3>
+      {panel.kind === 'login' && <><h3>Log in</h3>
+        <p>{panel.why ? 'You need an account for that. ' : ''}Guests can walk and visit. Log in to claim a plot, build, like and report.</p>
+        {me?.providers.map(p => <button key={p} className="primary" onClick={() => { location.href = '/auth/' + p; }}>{LOGIN_LABEL[p] || p}</button>)}
+        {!me?.providers.length && <p>Login is not set up on this server yet.</p>}
+        <small>We only get your account id and display name, never your email or password.</small></>}
+      {panel.kind === 'mine' && !me?.user && <><h3>My plot</h3><p>Log in to claim your free plot or join a team.</p>
+        <button className="primary" onClick={() => setPanel({ kind: 'login' })}>Log in</button></>}
+      {panel.kind === 'mine' && me?.user && <><h3>My plot</h3>
+        {me.legacy > 0 && <div className="col"><p>This browser has {me.legacy === 1 ? 'a plot' : me.legacy + ' plots'} from before logins.</p>
+          <button className="primary" onClick={guard(async () => { await api('attach', {}); await loadMe(); setPanel({ kind: 'mine', list: await api('mine') }); toast('Attached to your account.'); })}>Attach to my account</button>
+          <small>You can do this once per account.</small></div>}
         {panel.list.map(p => <div key={p.id}><b>{p.title}</b> ({p.role}, {p.status}) <button onClick={() => go(p.id, 'draft')}>Open draft</button>{p.invite && <div>Co-builder invite (single use): <code>{p.invite}</code></div>}</div>)}
         {!panel.list.some(p => p.role === 'owner') && <button className="primary" onClick={guard(async () => { const title = prompt('Name your land'); if (title) go((await api('claim', { title, name })).id, 'draft'); })}>Claim a free plot</button>}
         <button onClick={guard(async () => { const invite = prompt('Invite code'); if (invite) go((await api('join-team', { invite: invite.trim() })).id, 'draft'); })}>Join a team with a code</button>
-        <small>Your identity lives in this browser only. Clearing site data loses access.</small></>}
+        <small>One free plot per account.</small></>}
       {panel.kind === 'admin' && <><h3>Review queue</h3>{panel.pending.length === 0 && <p>Nothing waiting.</p>}
         {panel.pending.map(p => <div key={p.id}><b>{p.title}</b> by {p.owner}<Preview d={p.data} />
           <ul>{p.data.npcs.map((n, i) => <li key={i}>{[n.name, n.text, n.lockedText, ...n.choices.flatMap(c => [c.label, c.reply])].filter(Boolean).join(' | ')}</li>)}</ul>

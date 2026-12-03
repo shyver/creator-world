@@ -5,7 +5,7 @@
       "name": "creator-world",
       "runtimeExecutable": "node",
       "runtimeArgs": ["server/index.js"],
-      "env": { "ADMIN_KEY": "dev-admin-key" },
+      "env": { "ADMIN_KEY": "dev-admin-key", "DEV_LOGIN": "1" },
       "port": 2567
     }
   ]

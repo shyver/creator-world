@@ -12,9 +12,27 @@ get HTTPS and WSS. The client connects to `wss://` on its own when the page is s
 | `DATA_DIR` | `./data` | Folder for `world.db` (SQLite, WAL). Keep it on persistent storage |
 | `ADMIN_KEY` | empty | Enables the Review panel. Use a long random value |
 | `TRUST_PROXY` | off | Number of proxies in front (for example `1`) or a subnet list. Needed so the rate limit sees each player's real IP instead of the proxy's |
+| `PUBLIC_URL` | `http://localhost:PORT` | The address players open. Login redirect URIs are built from it |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | | Discord login, on when both are set |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google login, on when both are set |
+| `DEV_LOGIN` | off | `1` adds a one-click local login. Ignored when `NODE_ENV=production` |
 | `DOMAIN` | | Only for the Docker Compose setup: the public hostname Caddy gets a certificate for |
 
 `.env.example` lists them. Copy it to `.env`, which git ignores.
+
+## Login (Discord and Google)
+
+Guests can walk and visit. Claiming, building, liking and reporting need an account. Set up at least one provider:
+
+- **Discord:** in the [Developer Portal](https://discord.com/developers/applications), create an application. Under OAuth2, add the
+  redirect `https://YOUR_DOMAIN/auth/discord/callback`, then copy the client ID and secret into `.env`. We only ask for `identify`.
+- **Google:** in [Google Cloud credentials](https://console.cloud.google.com/apis/credentials), create an OAuth client ID of type
+  "Web application" with the redirect `https://YOUR_DOMAIN/auth/google/callback`. The consent screen needs only `openid` and
+  `profile` (no email). Copy the client ID and secret into `.env`.
+
+Set `PUBLIC_URL=https://YOUR_DOMAIN`. Behind TLS with `TRUST_PROXY` set, the session cookie is `Secure`, `HttpOnly` and
+`SameSite=Lax`, and lasts 30 days. The database stores only a hash of it. For local testing of a real provider, register
+`http://localhost:2567/auth/<provider>/callback` as an extra redirect URI.
 
 ## Option A: Docker Compose with Caddy (recommended)
 

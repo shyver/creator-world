@@ -1,7 +1,7 @@
 // Storage: SQLite (better-sqlite3, WAL) in DATA_DIR/world.db. The server works on the in-memory `db` object and calls
 // save(plotId) after a change; flush() writes the changed plots, new versions and new reports in one transaction.
 // Published versions are insert-only (a trigger refuses UPDATE/DELETE). The memory copy keeps the last 5 per plot.
-const fs = require('fs'), path = require('path'), Database = require('better-sqlite3'), { upgrade } = require('../shared/rules');
+const fs = require('fs'), crypto = require('crypto'), path = require('path'), Database = require('better-sqlite3'), { upgrade } = require('../shared/rules');
 const DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), FILE = path.join(DIR, 'world.db'), JSONFILE = path.join(DIR, 'world.json');
 const KEEP = 5; // versions held in memory per plot (all stay in the database)
 fs.mkdirSync(DIR, { recursive: true });
@@ -14,12 +14,15 @@ sql.exec(`
   CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON versions BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
   CREATE TRIGGER IF NOT EXISTS versions_no_delete BEFORE DELETE ON versions BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
   CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, plot TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);
-  -- For real identity (P0, not wired up yet).
+  -- Accounts (Discord/Google login). Sessions store only a hash of the cookie value.
   CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL,
     created INTEGER NOT NULL, UNIQUE (provider, subject));
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
+
+// users.attached: set once the account has taken over a pre-login browser token's plots (added after the first SQLite release).
+if (!sql.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'attached')) sql.exec('ALTER TABLE users ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
 
 const META_SKIP = new Set(['draft', 'pending', 'versions']);
 const meta = p => JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k]) => !META_SKIP.has(k))));
@@ -69,5 +72,22 @@ function flush() { clearTimeout(timer); timer = null; if (!sql.open) return; wri
 const save = id => { if (id) dirty.add(id); timer ||= setTimeout(flush, 1000); };
 const close = () => { if (sql.open) { flush(); sql.close(); } };
 const ping = () => sql.prepare('SELECT 1').get();
+// Accounts and sessions are written at once (no batching): logins are rare and must not be lost.
+const sha = s => crypto.createHash('sha256').update(s).digest('hex'), DAY = 86400000, SESSION_DAYS = 30;
+const a = {
+  user: sql.prepare('INSERT INTO users (id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?) ' +
+    'ON CONFLICT (provider, subject) DO UPDATE SET name = excluded.name RETURNING *'),
+  session: sql.prepare('INSERT INTO sessions (id, user, expires) VALUES (?, ?, ?)'),
+  find: sql.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user WHERE s.id = ? AND s.expires > ?'),
+  end: sql.prepare('DELETE FROM sessions WHERE id = ?'),
+  expired: sql.prepare('DELETE FROM sessions WHERE expires <= ?'),
+  attach: sql.prepare('UPDATE users SET attached = 1 WHERE id = ? AND attached = 0'),
+};
+const upsertUser = (provider, subject, name) => a.user.get(crypto.randomBytes(8).toString('hex'), provider, String(subject), name, Date.now());
+// Returns the raw session id for the cookie; only its hash is stored.
+const newSession = user => { const raw = crypto.randomBytes(32).toString('base64url'); a.expired.run(Date.now()); a.session.run(sha(raw), user, Date.now() + SESSION_DAYS * DAY); return raw; };
+const sessionUser = raw => raw ? a.find.get(sha(raw), Date.now()) || null : null;
+const endSession = raw => raw && a.end.run(sha(raw));
+const markAttached = id => a.attach.run(id).changes === 1;
 const versionCount = id => sql.prepare('SELECT COUNT(*) c FROM versions WHERE plot = ?').get(id).c;
-module.exports = { db, save, flush, close, ping, versionCount, KEEP };
+module.exports = { db, save, flush, close, ping, versionCount, KEEP, upsertUser, newSession, sessionUser, endSession, markAttached, SESSION_DAYS };

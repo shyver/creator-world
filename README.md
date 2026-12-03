@@ -17,7 +17,8 @@ To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own p
 5. Open a second browser profile: Look > pick a character, Worlds > visit, chat, face the NPC and talk (E/Space), open the door.
 
 ## What is in
-Hub, one free plot per browser identity, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
+Discord and Google login (guests can walk and visit; claiming, building, liking and reporting need an account; plots from before logins can be attached to an account once),
+hub, one free plot per account, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
 a cozy original town hub (houses, plaza and fountain, pond, flowers, lamps, signposts) and 30 starter tiles,
 16x32 animated characters with swinging arms that breathe and blink while idle (9 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),
 NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), 14 server-simulated hub cats
@@ -40,7 +41,6 @@ JSON arrays (stored as JSON in SQLite) instead of binary tiles; plain JS instead
 ## Known limits: fix before a public launch
 | Limit | Effect | Fix |
 |---|---|---|
-| Identity is a token in the browser | Cleared data = lost plot; one person can claim many plots or likes | Discord/Google login |
 | Full state sent 20 times/s, 30 players per room | Hub splits into rooms with no way to pick a friend's | Delta sync, shard selection |
 | SQLite, single process | Will not reach ~1k concurrent until load tested; a crash can lose about 1 s of edits | Load test |
 | No undo | A wrong big brush stroke is permanent | Undo stack |

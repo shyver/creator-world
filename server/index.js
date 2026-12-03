@@ -2,7 +2,8 @@ const path = require('path'), http = require('http'), crypto = require('crypto')
 const { Server, Room } = require('@colyseus/core');
 const { WebSocketTransport } = require('@colyseus/ws-transport');
 const { makeCats, tickCats, petCat, catView } = require('./cats');
-const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, ping, KEEP } = require('./store');
+const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, ping, KEEP, markAttached } = require('./store');
+const auth = require('./auth');
 
 const PORT = +process.env.PORT || 2567, ADMIN_KEY = process.env.ADMIN_KEY || '';
 // Behind a reverse proxy, TRUST_PROXY makes req.ip the real client IP (for the rate limit): a hop count (1) or a subnet list.
@@ -13,7 +14,10 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const HUB = hubPlot();
 const live = new Set(); // open rooms
 
-const role = (p, token) => !p || !token ? null : p.owner === hash(token) ? 'owner' : p.builders.includes(hash(token)) ? 'builder' : null;
+// Identity: 'u:<account id>' for logged-in players, null for guests. Plots claimed before logins are owned by hash(browser token)
+// until their owner attaches that token to an account (POST /api/attach).
+const uidOf = user => user ? 'u:' + user.id : null;
+const role = (p, uid) => !p || !uid ? null : p.owner === uid ? 'owner' : p.builders.includes(uid) ? 'builder' : null;
 const published = p => p?.versions.at(-1)?.data;
 // Visitors never receive dialogue or quest logic, only what is needed to draw.
 const publicView = d => ({ tiles: d.tiles, chars: d.chars, ground: d.ground, objects: d.objects, above: d.above, spawn: d.spawn,
@@ -53,24 +57,26 @@ class PlotRoom extends Room {
       c.send('dialog', { name: n.name, text: ch.reply, choices: [] }); });
     this.onMessage('op', (c, op) => {
       const p = this.players.get(c.sessionId); if (this.mode !== 'draft' || !p) return;
-      const plot = db.plots[this.plotId]; if (!role(plot, p.token)) return;
+      const plot = db.plots[this.plotId]; if (!role(plot, p.uid)) return;
       const done = R.applyOp(plot.draft, op);
       if (done) { save(this.plotId); this.broadcast('op', done); } else c.send('notice', 'That edit was rejected.');
     });
     this.setSimulationInterval(dt => this.tick(Math.min(dt, 100) / 1000), 50);
   }
   data() { return this.snapshot || db.plots[this.plotId].draft; }
-  onAuth(client, o) {
+  // The account comes from the session cookie on the WebSocket upgrade. Guests may walk and visit, not build.
+  onAuth(client, o, req) {
     if (o.plotId !== this.plotId || (o.mode === 'draft') !== (this.mode === 'draft')) return false;
-    if (this.mode === 'draft' && !role(db.plots[this.plotId], o.token)) return false;
-    return true;
+    const uid = uidOf(auth.userOf(req));
+    if (this.mode === 'draft' && !role(db.plots[this.plotId], uid)) return false;
+    return { uid };
   }
-  onJoin(client, o) {
+  onJoin(client, o, { uid }) {
     const d = this.data(), plot = db.plots[this.plotId];
-    const p = { name: R.str(o.name, 16).trim() || R.guestName(), token: String(o.token || ''), x: d.spawn.x, y: d.spawn.y,
+    const p = { name: R.str(o.name, 16).trim() || R.guestName(), uid, x: d.spawn.x, y: d.spawn.y,
       dir: 0, want: -1, busy: 0, walking: false, av: avatar(o.avatar), skin: null, skinAt: 0, flags: new Set(), chatAt: 0, talking: null };
     this.players.set(client.sessionId, p);
-    client.send('init', { id: client.sessionId, mode: this.mode, role: role(plot, p.token),
+    client.send('init', { id: client.sessionId, mode: this.mode, role: role(plot, p.uid),
       title: plot?.title || 'Spawn Hub', owner: plot?.ownerName || 'Developers',
       data: this.mode === 'draft' ? d : publicView(d), x: p.x, y: p.y });
     client.send('skins', [...this.players].filter(([, q]) => q.skin).map(([id, q]) => [id, q.skin]));
@@ -112,43 +118,66 @@ class PlotRoom extends Room {
 const app = express(); app.set('trust proxy', TRUST_PROXY); app.use(express.json({ limit: '20kb' }));
 let stopping = false; // /healthz answers 503 while shutting down so a load balancer stops sending traffic
 app.get('/healthz', (req, res) => { try { ping(); res.status(stopping ? 503 : 200).json({ ok: !stopping }); } catch { res.status(503).json({ ok: false }); } });
+app.use(auth.router);
 app.use(express.static(path.join(__dirname, '..', 'public')));
 const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
 app.use('/api', (req, res, next) => { const n = (hits.get(req.ip) || 0) + 1; hits.set(req.ip, n); n > 120 ? res.status(429).json({ error: 'Slow down' }) : next(); });
-const token = req => req.get('x-token') || '';
+app.use('/api', (req, res, next) => { req.uid = uidOf(req.user = auth.userOf(req)); next(); });
+const token = req => req.get('x-token') || ''; // the pre-login browser token, only used by /api/me and /api/attach
+const needLogin = (req, res, next) => req.uid ? next() : res.status(401).json({ error: 'Log in first' });
+// What a pre-login browser token still holds: plots it owns or builds, and likes.
+const legacy = h => Object.values(db.plots).filter(p => p.owner === h || p.builders.includes(h) || p.likes.includes(h));
 const admin = (req, res, next) => ADMIN_KEY && req.get('x-admin') === ADMIN_KEY ? next() : res.status(403).json({ error: 'Admin only' });
 const fail = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
 app.get('/api/worlds', (req, res) => res.json(Object.values(db.plots).filter(p => p.versions.length && !p.hidden)
   .map(p => ({ id: p.id, title: p.title, owner: p.ownerName, likes: p.likes.length, version: p.versions.at(-1).n }))
   .sort((a, b) => b.likes - a.likes)));
-app.get('/api/mine', (req, res) => res.json(Object.values(db.plots).filter(p => role(p, token(req)))
-  .map(p => ({ id: p.id, title: p.title, role: role(p, token(req)), status: p.pending ? 'in review' : p.hidden ? 'delisted' : p.versions.length ? 'live' : 'draft',
-    invite: role(p, token(req)) === 'owner' ? p.invite : undefined }))));
-app.post('/api/claim', (req, res) => {
-  const t = token(req); if (t.length < 16) return fail(res, 'Missing identity');
-  if (Object.values(db.plots).some(p => p.owner === hash(t))) return fail(res, 'You already own a plot');
+app.get('/api/me', (req, res) => { const t = token(req), u = req.user;
+  res.json({ user: u && { name: u.name, provider: u.provider }, providers: auth.enabled,
+    legacy: u && !u.attached && t.length >= 16 ? legacy(hash(t)).length : 0 }); });
+// Once per account: take over what this browser's pre-login token owns, builds and liked. Then the token holds nothing.
+app.post('/api/attach', needLogin, (req, res) => {
+  const t = token(req), h = hash(t), u = req.uid, found = t.length >= 16 ? legacy(h) : [];
+  if (!found.length) return fail(res, 'Nothing to attach');
+  if (req.user.attached) return fail(res, 'This account already attached a browser');
+  if (found.some(p => p.owner === h) && Object.values(db.plots).some(p => p.owner === u)) return fail(res, 'This account already owns a plot');
+  if (!markAttached(req.user.id)) return fail(res, 'This account already attached a browser');
+  for (const p of found) {
+    if (p.owner === h) p.owner = u;
+    p.builders = [...new Set(p.builders.map(b => b === h ? u : b))].filter(b => b !== p.owner);
+    p.likes = [...new Set(p.likes.map(l => l === h ? u : l))];
+    save(p.id);
+  }
+  res.json({ plots: found.length });
+});
+app.get('/api/mine', (req, res) => res.json(Object.values(db.plots).filter(p => role(p, req.uid))
+  .map(p => ({ id: p.id, title: p.title, role: role(p, req.uid), status: p.pending ? 'in review' : p.hidden ? 'delisted' : p.versions.length ? 'live' : 'draft',
+    invite: role(p, req.uid) === 'owner' ? p.invite : undefined }))));
+// One free plot per account.
+app.post('/api/claim', needLogin, (req, res) => {
+  if (Object.values(db.plots).some(p => p.owner === req.uid)) return fail(res, 'You already own a plot');
   const id = rand(4);
-  db.plots[id] = { id, owner: hash(t), ownerName: R.str(req.body.name, 16).trim() || R.guestName(), title: R.str(req.body.title, 40).trim() || 'Untitled land',
+  db.plots[id] = { id, owner: req.uid, ownerName: R.str(req.body.name, 16).trim() || R.guestName(), title: R.str(req.body.title, 40).trim() || 'Untitled land',
     builders: [], invite: rand(8), draft: newPlot(), pending: null, versions: [], likes: [], hidden: false };
   save(id); res.json({ id });
 });
-app.post('/api/join-team', (req, res) => {
-  const t = token(req), p = Object.values(db.plots).find(p => p.invite === req.body.invite);
-  if (!p || t.length < 16) return fail(res, 'Invalid invite');
-  if (!role(p, t)) { if (p.builders.length >= 5) return fail(res, 'Team is full'); p.builders.push(hash(t)); p.invite = rand(8); save(p.id); }
+app.post('/api/join-team', needLogin, (req, res) => {
+  const p = Object.values(db.plots).find(p => p.invite === req.body.invite); if (!p) return fail(res, 'Invalid invite');
+  if (!role(p, req.uid)) { if (p.builders.length >= 5) return fail(res, 'Team is full'); p.builders.push(req.uid); p.invite = rand(8); save(p.id); }
   res.json({ id: p.id });
 });
 app.post('/api/plots/:id/submit', (req, res) => {
-  const p = db.plots[req.params.id]; if (role(p, token(req)) !== 'owner') return fail(res, 'Owner only', 403);
+  const p = db.plots[req.params.id]; if (role(p, req.uid) !== 'owner') return fail(res, 'Owner only', 403);
   const problems = R.readiness(p.draft); if (problems.length) return fail(res, problems.join(' '));
   p.pending = clone(p.draft); save(p.id); res.json({ ok: true });
 });
-app.post('/api/plots/:id/like', (req, res) => {
-  const p = db.plots[req.params.id], t = token(req); if (!p || t.length < 16) return fail(res, 'No such plot');
-  if (!p.likes.includes(hash(t))) { p.likes.push(hash(t)); save(p.id); } res.json({ likes: p.likes.length });
+// One like per account.
+app.post('/api/plots/:id/like', needLogin, (req, res) => {
+  const p = db.plots[req.params.id]; if (!p) return fail(res, 'No such plot');
+  if (!p.likes.includes(req.uid)) { p.likes.push(req.uid); save(p.id); } res.json({ likes: p.likes.length });
 });
-app.post('/api/plots/:id/report', (req, res) => {
+app.post('/api/plots/:id/report', needLogin, (req, res) => {
   if (!db.plots[req.params.id] || db.reports.length >= 1000) return fail(res, 'Cannot report');
   db.reports.push({ plot: req.params.id, reason: R.str(req.body.reason, 200), at: new Date().toISOString() }); save(); res.json({ ok: true });
 });
@@ -167,7 +196,7 @@ app.post('/api/admin/:id/:action', admin, (req, res) => {
 const server = http.createServer(app);
 const game = new Server({ gracefullyShutdown: false, transport: new WebSocketTransport({ server, maxPayload: 64 * 1024 }) });
 class Guarded extends PlotRoom {
-  onAuth(c, o) { if (db.plots[this.plotId]?.hidden && this.mode === 'live') return false; return super.onAuth(c, o); }
+  onAuth(c, o, req) { if (db.plots[this.plotId]?.hidden && this.mode === 'live') return false; return super.onAuth(c, o, req); }
 }
 game.define('plot', Guarded).filterBy(['plotId', 'mode', 'v']);
 // Graceful shutdown: stop taking connections, let rooms dispose, write pending changes, then exit. A stuck room cannot block it.
