@@ -47,6 +47,10 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   for (const k of ['worn', 'cracked', 'mossy']) assert.ok(hub.ground.some(id => hub.tiles[id - 1].name === 'plaza stones ' + k), k + ' stones in the plaza');
   assert.ok([[34, 32], [35, 31], [34, 33], [30, 32]].filter(([x, y]) => /puddle|wet|damp/.test(tileName(x, y))).length >= 3, 'wet stones round the fountain');
   assert.ok(!/puddle|wet|damp/.test(tileName(32, 38)), 'dry further away');
+  // A step runs round the plaza rim: an overlay on the edge cells that never blocks walking down into the garden.
+  const stepAt = (x, y) => /^plaza step/.test(hub.tiles[hub.objects[y * R.SIZE + x] - 1]?.name || '');
+  assert.ok(stepAt(32, 38) && stepAt(26, 32) && !stepAt(32, 36), 'step on the rim, not inside');
+  assert.ok(!R.blocked(hub, 32, 38, new Set()) && !R.blocked(hub, 32, 39, new Set()), 'you can walk off the plaza');
   const riff = hub.npcs.find(n => n.name === 'Riff');
   assert.equal(hub.chars[riff.char - 1].name, 'Riff', 'Riff hangs out in the hub as himself'); assert.match(riff.text, /biscuit look limp/);
   for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');

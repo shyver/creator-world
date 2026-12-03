@@ -154,7 +154,8 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       whose crown is in the above layer, animated client-side by `fountainFx`: droplets, falling water, ripples), 4 houses, a pond,
       a forest border and 7 NPCs including signposts and Riff by the fountain.
       New plots get the same 49 tiles (the fountain is 31-42, plaza variants 43-49).
-      The plaza mixes worn, cracked and mossy stones. The fountain is imperfect on purpose: the stones
+      The plaza mixes worn, cracked and mossy stones, and sits one step above the garden: hub-only `plaza step <mask>` overlays
+      on its rim cells (objects layer, never solid) draw a riser on the south side and an edge elsewhere. The fountain is imperfect on purpose: the stones
       round it are wet and puddled (more to the east, with the wind), and the client throws stray droplets that splash on the floor.
       Riff (backwards snapback, goatee, wallet chain) is an original late-90s look. Presets are never likenesses of real people. Existing saved plots keep their own tiles (no migration needed).
 - [x] UI chrome restyled: header, footer, side panels, modals and notices share the dialogue box frame (cream panel, dark

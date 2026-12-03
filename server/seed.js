@@ -196,6 +196,22 @@ function plazaAt(x, y, r) {
   return k < 14 ? T.WORN : k < 20 ? T.CRACKED : k < 25 ? T.MOSSY : T.PLAZA;
 }
 
+// The plaza sits one step above the garden and paths. Each plaza cell on the rim gets a see-through overlay (objects layer, never
+// solid) for its open sides: in 3/4 view the south side shows the riser, the north side a lit lip, east and west a narrow edge.
+// mask bits: 1 north, 2 east, 4 south, 8 west (sides that face lower ground).
+const STEP = { l: 13, f: 14, j: 15, o: 46 };
+function stepArt(mask) {
+  const s = mask & 4;
+  return (x, y) => {
+    if (s && y >= 10) { if (y === 10) return 'l'; if (y === 15) return 'o'; return (x + (y === 13 ? 5 : 0)) % 10 === 9 || y === 14 ? 'j' : 'f'; }
+    if (mask & 8 && x <= 2) return x === 0 ? 'o' : x === 1 ? 'j' : 'l';
+    if (mask & 2 && x >= 13) return x === 15 ? 'o' : x === 14 ? 'j' : 'l';
+    if (mask & 1 && y <= 1) return y === 0 ? 'o' : 'l';
+    return '.';
+  };
+}
+const onPlaza = (x, y) => Math.hypot(x - 32, y - 32) < 6.5;
+
 function hubPlot() {
   const d = blankPlot(); d.tiles = starterTiles();
   d.chars = [...PRESETS, signpost()].map(c => JSON.parse(JSON.stringify(c)));
@@ -208,6 +224,15 @@ function hubPlot() {
     if (r < 6.5) g = plazaAt(x, y, r); else if (r < 8.5 && g === T.GRASS) g = T.FLOWERS;
     if (Math.hypot(x - 51, y - 26) < 3.3) g = T.WATER; // pond
     set('ground', x, y, g);
+  }
+  // The step round the plaza (hub-only tiles, added after the starter set).
+  const steps = {};
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    if (!onPlaza(x, y)) continue;
+    const mask = (!onPlaza(x, y - 1) && 1) | (!onPlaza(x + 1, y) && 2) | (!onPlaza(x, y + 1) && 4) | (!onPlaza(x - 1, y) && 8);
+    if (!mask) continue;
+    steps[mask] ||= (d.tiles.push(tile(`plaza step ${mask}`, stepArt(mask), STEP)), d.tiles.length);
+    set('objects', x, y, steps[mask]);
   }
   // Plaza fountain: 3x4 tiles centred on (32, 32); its top row (the jet's crown) is on the above layer.
   for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 3; tx++) set(ty ? 'objects' : 'above', 31 + tx, 30 + ty, T.FOUNTAIN + ty * 3 + tx);
