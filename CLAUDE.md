@@ -103,7 +103,6 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       set by the server in rooms and on claimed plots; the name field is locked and the header shows the avatar (Discord CDN or
       googleusercontent; the coming CSP must allow those in img-src). Name and avatar refresh on each login. Discord login works with
       the user's own app (tested 2026-12-03). Left: Google with a registered app.
-      Earlier note: try both real providers with registered apps (needs the user's client IDs and secrets).
 - [x] **Durable storage.** SQLite (better-sqlite3, WAL) behind the same `store.js` surface, with a one-time import from `world.json`.
       Published versions are numbered for good (`n`) and the database refuses to change or delete them. Memory keeps the last 5
       per plot, and the database keeps all of them. Tested by restarting the server in `test/smoke.js`. The users and sessions tables exist
