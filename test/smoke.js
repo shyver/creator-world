@@ -70,7 +70,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   // Presets: valid, animated, standing on the bottom row, and tall (hair or ears reach row 4 or above).
   for (const c of PRESETS) {
     assert.ok(R.cleanChar(c), c.name + ' is valid'); assert.ok(new Set(c.frames.map(f => f.join())).size >= 9, c.name + ' animates');
-    assert.ok(/[^0]/.test(c.frames[0][31]) && c.frames[0].slice(0, 5).some(r => /[^0]/.test(r)), c.name + ' uses the full height');
+    assert.ok(/[^0]/.test(c.frames[0][31]) && c.frames[0].slice(0, 12).some(r => /[^0]/.test(r)) && c.frames[0].slice(0, 6).every(r => /^0+$/.test(r)), c.name + ' is chibi: feet on the bottom row, about 24px tall');
   }
   assert.equal(new Set(PRESETS.map(c => c.frames[0].join())).size, PRESETS.length, 'every preset looks different');
   // The Guide is Ember, the fox-folk preset; new plots get Ember too. Default names are silly words, never 'Guest'.

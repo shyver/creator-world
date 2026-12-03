@@ -130,7 +130,8 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 - [x] 16x32 character sprites with 4 directions x 3 frames, plus a run cycle (front/back: knee lifts and one arm pumps; side: wide stride with a heel kick and bent arms; the client adds a
       1px airborne bounce between strides and a dust puff per tile), an editor for them, and
       10 original presets (9 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts). Detail pass:
-      characters use rows 1-31 (hair from row 4, head 6-17, body 18-31; `LAYOUT` in `shared/sprites.js`), with 3-row eyes and a
+      characters are chibi, about 24px tall on the bottom of the 16x32 frame (hair from row 10, a big head 12-23, a short torso 24-27, stubby
+      legs 28-31; `LAYOUT` in `shared/sprites.js`). The proportions follow the general DS-era look; never trace or copy a real game's sprite, with 3-row eyes and a
       highlight, ears, a mouth, blush, shoe highlights, 4 outfits (tee with belt, open jacket, overalls, dress) and 5 hair styles
       (short, long, spiky, bob, ponytail). Accessories: cap, backwards cap, glasses, bow, flower, headband, scarf, backpack, mustache, goatee, wallet chain. Characters
       cast a soft ground shadow. They are built from parts in `shared/sprites.js`. NPCs use a plot's characters

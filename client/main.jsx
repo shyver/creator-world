@@ -46,12 +46,12 @@ function scuba(rows) {
     const g = rows.map(r => [...r]);
     const stamp = (x0, y0, lines) => lines.forEach((l, dy) => [...l].forEach((ch, dx) => {
       const x = x0 + dx, y = y0 + dy; if (ch !== '.' && x >= 0 && x < 16 && y >= 0 && y < 32) g[y][x] = ROLE_HEX[ch]; }));
-    const { nose, shoulder } = S.LAYOUT;
-    for (let y = shoulder; y < shoulder + 7; y++) { for (const x of [0, 1, 2, 13, 14, 15]) g[y][x] = '0'; g[y][3] = g[y][12] = '1'; } // arms off
+    const { head, nose, shoulder } = S.LAYOUT;
+    for (let y = shoulder; y < shoulder + 5; y++) { for (const x of [0, 1, 2, 13, 14, 15]) g[y][x] = '0'; g[y][3] = g[y][12] = '1'; } // arms off
     stamp(5, nose - 1, ['.oooo...', '.osso...', '.osso...', '..oocco.', '....occo', '.....oCo']); // paw on the nose
     stamp([0, 1, 2, 1][i], shoulder - 1, ['oooo', 'osso', 'osso', 'occo', 'oCCo', '.oo.']); // swaying paw
     const bubble = (x, y) => y !== null && stamp(x, y, ['.o.', 'owo', '.o.']);
-    bubble(13, [3, 1, -1, null][i]); bubble(11, [-1, null, 3, 1][i]);
+    const by = [head - 3, head - 5, head - 7, null]; bubble(13, by[i]); bubble(11, by[(i + 2) % 4]);
     const out = g.map(r => r.join('')); return i % 2 ? breathe(out) : out;
   });
 }
@@ -105,7 +105,7 @@ class View {
   figure(name, fill) {
     // A soft ground shadow under the feet grounds characters on the tiles.
     const c = new Container(); c.addChild(new Graphics().ellipse(0, -1, 6, 2).fill({ color: 0x1a1c2c, alpha: .28 }));
-    c.spr = new Sprite(); c.spr.anchor.set(.5, 1); c.addChild(c.spr); if (name) this.label(c, name, 0, -34, fill); return c;
+    c.spr = new Sprite(); c.spr.anchor.set(.5, 1); c.addChild(c.spr); if (name) this.label(c, name, 0, -26, fill); return c; // chibi characters stand about 24px tall
   }
   // f: walk frame (0 stand, 1/2 steps). idle: 0-3 (breathe, blink) used while standing.
   pose(c, set, dir, f, idle = 0) {
@@ -133,7 +133,7 @@ class View {
     }
     for (const [id, a] of this.avatars) if (!seen.has(id)) { a.c.destroy({ children: true }); this.avatars.delete(id); this.skins.delete(id); }
   }
-  say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -44, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
+  say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -36, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
   // Cats: the server sends [id, x, y, dir, pose, step ms, coat, name] whenever one changes. pose: 0 stand, 1 sit, 2 sleep, 3 happy.
   catSet(coat) {
     return this.catSets[coat] ||= (() => { const c = S.catSprite(coat), t = rows => tex(pixCanvas(rows, 1, TS, c.pal));
