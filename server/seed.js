@@ -199,6 +199,7 @@ function hubPlot() {
     npc(30, 36, SIGN, 'Sign', 'CREATOR WORLD PLAZA\nWalk with WASD or the arrow keys. Face someone and press E or Space to talk.'),
     npc(23, 24, C('Pip'), 'Builder', 'This house is only tiles: a roof, walls, windows and a door. The top row of the roof sits on the above layer, so you can walk behind it.',
       [['Can I build one?', 'Yes. Claim a plot, then paint with the house tiles in your starter set. Recolour them to make them yours.']]),
+    npc(36, 31, C('Riff'), 'Riff', 'Does this biscuit look limp to you?', [], 2), // hangs out by the fountain, facing it
     npc(48, 23, C('Hazel'), 'Gardener', 'I drew every petal in this garden, one pixel at a time. Your plot can have flowers too. Look for them in your tile list.'),
     npc(50, 30, C('Elder Moss'), 'Elder', 'I have watched this pond since the world was a blank grid. Each creator\'s land has its own story. Go and find them.'),
     npc(35, 49, SIGN, 'Sign', 'SOUTH ROAD\nThe lands of other creators are reached through "Worlds" at the top of the screen.'),

@@ -83,9 +83,13 @@ class View {
   }
   draw() {
     this.map.removeChildren().forEach(c => c.destroy()); this.top.removeChildren().forEach(c => c.destroy());
+    for (const f of this.fountains || []) f.g.destroy(); this.fountains = [];
     for (const c of this.npcs) c.destroy({ children: true }); this.npcs = [];
     const put = into => (id, i) => { if (!id || !this.textures[id - 1]) return; const s = new Sprite(this.textures[id - 1]); s.position.set((i % SIZE) * TS, Math.floor(i / SIZE) * TS); into.addChild(s); };
     this.d.ground.forEach(put(this.map)); this.d.objects.forEach(put(this.map)); (this.d.above || []).forEach(put(this.top));
+    // Fountains (the 3x4 starter fountain) are animated: found by their jet tile, the top centre of the fountain.
+    (this.d.above || []).forEach((id, i) => { if (this.d.tiles[id - 1]?.name !== 'fountain top centre (above)') return;
+      const g = this.fx.addChild(new Graphics()); g.position.set((i % SIZE - 1) * TS, Math.floor(i / SIZE) * TS); this.fountains.push({ g, drops: [], acc: 0 }); });
     for (const n of this.d.npcs) {
       // NPC names show in the dialogue box, not over their heads.
       const c = this.figure(null); c.npc = n; c.position.set(n.x * TS + 8, n.y * TS + 16); c.zIndex = n.y;
@@ -159,8 +163,26 @@ class View {
     const [dx, dy] = R.DIRS[dir], g = new Graphics().circle(-2, 0, 1.5).circle(2, -1, 1.2).fill({ color: 0xfff0dc, alpha: .75 });
     g.position.set(x * TS + 8 - dx * 5, y * TS + 15 - dy * 3); g.zIndex = y; this.over.addChild(g); (this.puffs ||= []).push({ g, t: 0 });
   }
+  // Fountain water, in the fountain's own 48x64 pixel space (see fountain() in server/seed.js): droplets arc out of the jet and
+  // fall into the bowl, water spills from the bowl's lip into the basin, light runs up the jet, and ripples spread from the column.
+  fountainFx(f, dt, now) {
+    const JX = 23.5, BOWL = 21, BASIN = 40, g = f.g.clear(), px = (x, y, c) => g.rect(Math.round(x), Math.round(y), 1, 1).fill(c);
+    for (f.acc += dt * 34; f.acc >= 1; f.acc--) {
+      if (Math.random() < .75) f.drops.push({ x: JX + (Math.random() - .5), y: 5, vx: (Math.random() - .5) * 26, vy: -12 - Math.random() * 10, end: BOWL });
+      else { const side = Math.random() < .5 ? -1 : 1; f.drops.push({ x: JX + side * 7.5, y: 23, vx: side * (2 + Math.random() * 3), vy: 4, end: BASIN + 2 }); }
+    }
+    f.drops = f.drops.filter(d => { d.vy += 70 * dt; d.x += d.vx * dt; d.y += d.vy * dt; return d.y < d.end && d.vy > -60; });
+    for (const d of f.drops) px(d.x, d.y, d.vy < 0 ? 0xf4f4f4 : 0x73eff7);
+    for (let i = 0; i < 3; i++) { const y = 19 - ((now * 30 + i * 5) % 14); px(23 + (i % 2), y, 0xf4f4f4); px(23 + (i % 2), y + 1, 0xa9d0f5); }
+    for (let k = 0; k < 2; k++) { // two rings expanding from the column's foot, as dots on the water
+      const r = ((now * 6 + k * 7) % 14) + 4.5;
+      for (let a = 0; a < 6.283; a += 0.35) { const x = JX + Math.cos(a) * r, y = BASIN + 3 + Math.sin(a) * r * .45;
+        if (((x - JX) / 19.5) ** 2 + ((y - BASIN - .6) / 9.8) ** 2 < .9 && (Math.abs(x - JX) > 3.5 || y > 44)) px(x, y, 0xa9d0f5); }
+    }
+  }
   frame(dt) {
     const now = performance.now() / 1000;
+    for (const f of this.fountains || []) this.fountainFx(f, dt, now);
     this.puffs = (this.puffs || []).filter(p => { p.t += dt; if (p.t > .3) { p.g.destroy(); return false; }
       p.g.alpha = 1 - p.t / .3; p.g.scale.set(1 + p.t * 3); p.g.y -= dt * 8; return true; });
     this.floaters = this.floaters.filter(f => { f.age += dt; if (f.age > f.life) { f.t.destroy(); return false; }

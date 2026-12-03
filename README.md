@@ -20,7 +20,7 @@ To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own p
 ## What is in
 Discord and Google login (your Discord name and avatar become your identity in the game; guests can walk and visit; claiming, building, liking and reporting need an account; plots from before logins can be attached to an account once),
 hub, one free plot per account, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
-a cozy original town hub (houses, plaza with a round stone fountain, pond, flowers, lamps, signposts) and 42 starter tiles,
+a cozy original town hub (houses, plaza with an animated stone fountain, pond, flowers, lamps, signposts) and 42 starter tiles,
 16x32 animated characters with swinging arms that breathe and blink while idle (10 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),
 NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), 14 server-simulated hub cats
 that roam, nap and get the zoomies and can be petted (face one and press A), pixel framed-box UI,

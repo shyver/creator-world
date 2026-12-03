@@ -151,7 +151,8 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       identical (the signpost) counts as a still object. Hands are 2x2 pixels so they read at 1x.
 - [x] Hub redrawn as an original cozy town: 42 starter tiles (paths, plaza, flowers, fences, lamps, timber houses
       with red/blue roofs whose top rows sit in the above layer, and a 3x4-tile round stone fountain with a pedestal and a water jet
-      whose crown is in the above layer), 4 houses, a pond, a forest border and 6 NPCs including signposts.
+      whose crown is in the above layer, animated client-side by `fountainFx`: droplets, falling water, ripples), 4 houses, a pond,
+      a forest border and 7 NPCs including signposts and Riff by the fountain.
       New plots get the same 42 tiles (tile ids only ever grow: the fountain is 31-42).
       Riff (backwards snapback, goatee, wallet chain) is an original late-90s look. Presets are never likenesses of real people. Existing saved plots keep their own tiles (no migration needed).
 - [x] UI chrome restyled: header, footer, side panels, modals and notices share the dialogue box frame (cream panel, dark
