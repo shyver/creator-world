@@ -99,7 +99,11 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       Done: `server/auth.js` (Discord + Google code flow with a state cookie, scopes identify / openid profile, no email), session
       cookie `cw_session` (httpOnly, SameSite=Lax, Secure over HTTPS, 30 days, only its hash stored), `DEV_LOGIN=1` for local use,
       identities `u:<account id>` in plots, rooms read the cookie on the WebSocket upgrade, `/api/me`, `/api/attach` (once per account),
-      and tests with a fake provider. Left: try both real providers with registered apps (needs the user's client IDs and secrets).
+      and tests with a fake provider. Logged-in players appear under their account name (Discord display name, cut to 16),
+      set by the server in rooms and on claimed plots; the name field is locked and the header shows the avatar (Discord CDN or
+      googleusercontent; the coming CSP must allow those in img-src). Name and avatar refresh on each login. Discord login works with
+      the user's own app (tested 2026-12-03). Left: Google with a registered app.
+      Earlier note: try both real providers with registered apps (needs the user's client IDs and secrets).
 - [x] **Durable storage.** SQLite (better-sqlite3, WAL) behind the same `store.js` surface, with a one-time import from `world.json`.
       Published versions are numbered for good (`n`) and the database refuses to change or delete them. Memory keeps the last 5
       per plot, and the database keeps all of them. Tested by restarting the server in `test/smoke.js`. The users and sessions tables exist

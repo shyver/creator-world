@@ -16,7 +16,7 @@ fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ reports: [], plo
 const FAKE = 2998, fake = http.createServer((req, res) => { let body = ''; req.on('data', d => body += d); req.on('end', () => {
   const send = o => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };
   if (req.url === '/discord/token') { const f = new URLSearchParams(body); fake.form = f; return send(f.get('client_secret') === 'sec' && f.get('code') === 'good' ? { access_token: 'at' } : { error: 'invalid_grant' }); }
-  if (req.url === '/discord/me') return send(req.headers.authorization === 'Bearer at' ? { id: 'd123', username: 'disco_user', global_name: 'Disco' } : {});
+  if (req.url === '/discord/me') return send(req.headers.authorization === 'Bearer at' ? { id: '123', username: 'disco_user', global_name: 'Disco Inferno Dancer', avatar: 'a1b2' } : {});
   res.statusCode = 404; res.end(); }); }).listen(FAKE);
 const AUTH_ENV = { ENV_FILE: '', DEV_LOGIN: '1', DISCORD_CLIENT_ID: 'cid', DISCORD_CLIENT_SECRET: 'sec', OAUTH_TEST_BASE: 'http://localhost:' + FAKE, PUBLIC_URL: URL };
 const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...AUTH_ENV, ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
@@ -89,10 +89,14 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal(ok.headers.get('location'), '/'); assert.equal(fake.form.get('redirect_uri'), URL + '/auth/discord/callback');
   const sc = ok.headers.getSetCookie().find(c => c.startsWith('cw_session='));
   assert.match(sc, /HttpOnly/); assert.match(sc, /SameSite=Lax/); assert.doesNotMatch(sc, /Secure/, 'plain HTTP: no Secure flag');
-  const disco = cookieOf(ok); assert.deepEqual((await api('me', undefined, { cookie: disco }))[1].user, { name: 'Disco', provider: 'discord' });
+  const disco = cookieOf(ok); assert.deepEqual((await api('me', undefined, { cookie: disco }))[1].user,
+    { name: 'Disco Inferno Da', provider: 'discord', avatar: 'https://cdn.discordapp.com/avatars/123/a1b2.png?size=64' }, 'Discord display name (cut to 16) and avatar');
+  // In rooms, a logged-in player always shows their account name, whatever name the client sends.
+  const dj = await join({ plotId: 'hub', mode: 'live', v: 0, name: 'Impostor' }, disco);
+  assert.equal(dj.log.state.at(-1).find(e => e[0] === dj.r.sessionId)[1], 'Disco Inferno Da', 'account name in rooms'); dj.r.leave();
   assert.equal((await fetch(URL + '/auth/logout', { method: 'POST', headers: { cookie: disco } })).status, 200);
   assert.equal((await api('me', undefined, { cookie: disco }))[1].user, null, 'logout ends the session');
-  owner = await loginAs('ann'); other = await loginAs('bob');
+  owner = await loginAs('Ann'); other = await loginAs('Bob');
 
   // A plot claimed before logins belongs to a browser token. A logged-in player attaches that token once.
   const lee = await loginAs('lee'), lt = { cookie: lee, 'x-token': legacy };
@@ -109,7 +113,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.deepEqual(od.tiles[0].pal, [...Array(15).keys()].map(i => i + 1), 'legacy tile keeps its colours'); assert.equal(od.schema, 3);
   old.r.leave();
 
-  const [, { id }] = await api('claim', { title: 'T', name: 'Ann' }, { cookie: owner });
+  const [, { id }] = await api('claim', { title: 'T', name: 'Not me' }, { cookie: owner }); // the plot shows the account name
   await assert.rejects(join({ plotId: id, mode: 'draft', v: 0 }, other));
   await assert.rejects(join({ plotId: id, mode: 'live', v: 0 }));
   assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 400);
@@ -176,6 +180,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 200);
   assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
   assert.equal((await api('worlds'))[1].find(w => w.id === id).version, 2, 'versions are numbered');
+  assert.equal((await api('worlds'))[1].find(w => w.id === id).owner, 'Ann', 'plots show the owner account name');
   // Graceful shutdown: health check, then stop with a player still connected and a write still batched; nothing is lost.
   const health = await fetch(URL + '/healthz'); assert.equal(health.status, 200); assert.deepEqual(await health.json(), { ok: true });
   for (const c of [a, v]) c.r.leave();

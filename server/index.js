@@ -18,6 +18,7 @@ const live = new Set(); // open rooms
 // Identity: 'u:<account id>' for logged-in players, null for guests. Plots claimed before logins are owned by hash(browser token)
 // until their owner attaches that token to an account (POST /api/attach).
 const uidOf = user => user ? 'u:' + user.id : null;
+const nameOf = user => R.str(user.name, 16).trim() || 'Player'; // in-game name of an account (names are 16 characters max)
 const role = (p, uid) => !p || !uid ? null : p.owner === uid ? 'owner' : p.builders.includes(uid) ? 'builder' : null;
 const published = p => p?.versions.at(-1)?.data;
 // Visitors never receive dialogue or quest logic, only what is needed to draw.
@@ -68,13 +69,14 @@ class PlotRoom extends Room {
   // The account comes from the session cookie on the WebSocket upgrade. Guests may walk and visit, not build.
   onAuth(client, o, req) {
     if (o.plotId !== this.plotId || (o.mode === 'draft') !== (this.mode === 'draft')) return false;
-    const uid = uidOf(auth.userOf(req));
+    const user = auth.userOf(req), uid = uidOf(user);
     if (this.mode === 'draft' && !role(db.plots[this.plotId], uid)) return false;
-    return { uid };
+    return { uid, name: user && nameOf(user) };
   }
-  onJoin(client, o, { uid }) {
+  // Logged-in players always appear under their account name (Discord display name), so nobody can pose as someone else.
+  onJoin(client, o, { uid, name }) {
     const d = this.data(), plot = db.plots[this.plotId];
-    const p = { name: R.str(o.name, 16).trim() || R.guestName(), uid, x: d.spawn.x, y: d.spawn.y,
+    const p = { name: name || R.str(o.name, 16).trim() || R.guestName(), uid, x: d.spawn.x, y: d.spawn.y,
       dir: 0, want: -1, busy: 0, walking: false, av: avatar(o.avatar), skin: null, skinAt: 0, flags: new Set(), chatAt: 0, talking: null };
     this.players.set(client.sessionId, p);
     client.send('init', { id: client.sessionId, mode: this.mode, role: role(plot, p.uid),
@@ -135,7 +137,7 @@ app.get('/api/worlds', (req, res) => res.json(Object.values(db.plots).filter(p =
   .map(p => ({ id: p.id, title: p.title, owner: p.ownerName, likes: p.likes.length, version: p.versions.at(-1).n }))
   .sort((a, b) => b.likes - a.likes)));
 app.get('/api/me', (req, res) => { const t = token(req), u = req.user;
-  res.json({ user: u && { name: u.name, provider: u.provider }, providers: auth.enabled,
+  res.json({ user: u && { name: nameOf(u), provider: u.provider, avatar: u.avatar || null }, providers: auth.enabled,
     legacy: u && !u.attached && t.length >= 16 ? legacy(hash(t)).length : 0 }); });
 // Once per account: take over what this browser's pre-login token owns, builds and liked. Then the token holds nothing.
 app.post('/api/attach', needLogin, (req, res) => {
@@ -145,7 +147,7 @@ app.post('/api/attach', needLogin, (req, res) => {
   if (found.some(p => p.owner === h) && Object.values(db.plots).some(p => p.owner === u)) return fail(res, 'This account already owns a plot');
   if (!markAttached(req.user.id)) return fail(res, 'This account already attached a browser');
   for (const p of found) {
-    if (p.owner === h) p.owner = u;
+    if (p.owner === h) { p.owner = u; p.ownerName = nameOf(req.user); }
     p.builders = [...new Set(p.builders.map(b => b === h ? u : b))].filter(b => b !== p.owner);
     p.likes = [...new Set(p.likes.map(l => l === h ? u : l))];
     save(p.id);
@@ -159,7 +161,7 @@ app.get('/api/mine', (req, res) => res.json(Object.values(db.plots).filter(p => 
 app.post('/api/claim', needLogin, (req, res) => {
   if (Object.values(db.plots).some(p => p.owner === req.uid)) return fail(res, 'You already own a plot');
   const id = rand(4);
-  db.plots[id] = { id, owner: req.uid, ownerName: R.str(req.body.name, 16).trim() || R.guestName(), title: R.str(req.body.title, 40).trim() || 'Untitled land',
+  db.plots[id] = { id, owner: req.uid, ownerName: nameOf(req.user), title: R.str(req.body.title, 40).trim() || 'Untitled land',
     builders: [], invite: rand(8), draft: newPlot(), pending: null, versions: [], likes: [], hidden: false };
   save(id); res.json({ id });
 });

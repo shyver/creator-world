@@ -10,10 +10,11 @@ const COOKIE = 'cw_session', STATE = 'cw_oauth';
 const PROVIDERS = {
   discord: { id: env.DISCORD_CLIENT_ID, secret: env.DISCORD_CLIENT_SECRET, scope: 'identify',
     auth: 'https://discord.com/oauth2/authorize', token: 'https://discord.com/api/oauth2/token', me: 'https://discord.com/api/users/@me',
-    profile: u => [u.id, u.global_name || u.username] },
+    // Display name, else the username. Avatar from Discord's CDN (none if they never set one).
+    profile: u => [u.id, u.global_name || u.username, u.avatar && /^\w+$/.test(u.avatar) && /^\d+$/.test(u.id) ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=64` : null] },
   google: { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET, scope: 'openid profile',
     auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', me: 'https://openidconnect.googleapis.com/v1/userinfo',
-    profile: u => [u.sub, u.given_name || u.name] },
+    profile: u => [u.sub, u.given_name || u.name, /^https:\/\/[\w.-]+\.googleusercontent\.com\//.test(u.picture || '') ? u.picture : null] },
 };
 // Tests point the providers at a fake server. Never in production.
 if (env.OAUTH_TEST_BASE && !PROD) for (const [k, p] of Object.entries(PROVIDERS)) for (const f of ['auth', 'token', 'me']) p[f] = `${env.OAUTH_TEST_BASE}/${k}/${f}`;
@@ -28,8 +29,8 @@ const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.lengt
 // The account behind a request or a WebSocket upgrade, from the session cookie. null for guests.
 const userOf = req => sessionUser(cookies(req.headers.cookie)[COOKIE]);
 
-function login(req, res, provider, subject, name) {
-  const u = upsertUser(provider, subject, R.str(name, 32).trim() || 'Player');
+function login(req, res, provider, subject, name, avatar) {
+  const u = upsertUser(provider, subject, R.str(name, 32).trim() || 'Player', avatar || null);
   res.cookie(COOKIE, newSession(u.id), { httpOnly: true, sameSite: 'lax', secure: req.secure, path: '/', maxAge: SESSION_DAYS * 86400000 });
   res.redirect('/');
 }
@@ -53,9 +54,9 @@ router.get('/auth/:provider/callback', async (req, res) => {
       body: new URLSearchParams({ client_id: p.id, client_secret: p.secret, grant_type: 'authorization_code', code: String(req.query.code),
         redirect_uri: `${PUBLIC_URL}/auth/${name}/callback` }) })).json();
     if (!t.access_token) throw new Error('no token');
-    const [subject, display] = p.profile(await (await fetch(p.me, { signal, headers: { authorization: 'Bearer ' + t.access_token } })).json());
+    const [subject, display, avatar] = p.profile(await (await fetch(p.me, { signal, headers: { authorization: 'Bearer ' + t.access_token } })).json());
     if (!subject) throw new Error('no profile');
-    login(req, res, name, subject, display);
+    login(req, res, name, subject, display, avatar);
   } catch (e) { console.error(`Login with ${name} failed: ${e.message}`); res.redirect('/?login=failed'); }
 });
 router.post('/auth/logout', (req, res) => { endSession(cookies(req.headers.cookie)[COOKIE]); res.clearCookie(COOKIE, { path: '/' }); res.json({ ok: true }); });

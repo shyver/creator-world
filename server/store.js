@@ -22,7 +22,10 @@ sql.exec(`
 `);
 
 // users.attached: set once the account has taken over a pre-login browser token's plots (added after the first SQLite release).
-if (!sql.prepare('PRAGMA table_info(users)').all().some(c => c.name === 'attached')) sql.exec('ALTER TABLE users ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
+// users.avatar: the provider's profile picture URL, refreshed on each login.
+const userCols = sql.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+if (!userCols.includes('attached')) sql.exec('ALTER TABLE users ADD COLUMN attached INTEGER NOT NULL DEFAULT 0');
+if (!userCols.includes('avatar')) sql.exec('ALTER TABLE users ADD COLUMN avatar TEXT');
 
 const META_SKIP = new Set(['draft', 'pending', 'versions']);
 const meta = p => JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k]) => !META_SKIP.has(k))));
@@ -75,15 +78,16 @@ const ping = () => sql.prepare('SELECT 1').get();
 // Accounts and sessions are written at once (no batching): logins are rare and must not be lost.
 const sha = s => crypto.createHash('sha256').update(s).digest('hex'), DAY = 86400000, SESSION_DAYS = 30;
 const a = {
-  user: sql.prepare('INSERT INTO users (id, provider, subject, name, created) VALUES (?, ?, ?, ?, ?) ' +
-    'ON CONFLICT (provider, subject) DO UPDATE SET name = excluded.name RETURNING *'),
+  user: sql.prepare('INSERT INTO users (id, provider, subject, name, avatar, created) VALUES (?, ?, ?, ?, ?, ?) ' +
+    'ON CONFLICT (provider, subject) DO UPDATE SET name = excluded.name, avatar = excluded.avatar RETURNING *'),
   session: sql.prepare('INSERT INTO sessions (id, user, expires) VALUES (?, ?, ?)'),
   find: sql.prepare('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user WHERE s.id = ? AND s.expires > ?'),
   end: sql.prepare('DELETE FROM sessions WHERE id = ?'),
   expired: sql.prepare('DELETE FROM sessions WHERE expires <= ?'),
   attach: sql.prepare('UPDATE users SET attached = 1 WHERE id = ? AND attached = 0'),
 };
-const upsertUser = (provider, subject, name) => a.user.get(crypto.randomBytes(8).toString('hex'), provider, String(subject), name, Date.now());
+// Name and avatar come from the provider and are refreshed on every login, so a Discord rename shows up next time.
+const upsertUser = (provider, subject, name, avatar = null) => a.user.get(crypto.randomBytes(8).toString('hex'), provider, String(subject), name, avatar, Date.now());
 // Returns the raw session id for the cookie; only its hash is stored.
 const newSession = user => { const raw = crypto.randomBytes(32).toString('base64url'); a.expired.run(Date.now()); a.session.run(sha(raw), user, Date.now() + SESSION_DAYS * DAY); return raw; };
 const sessionUser = raw => raw ? a.find.get(sha(raw), Date.now()) || null : null;

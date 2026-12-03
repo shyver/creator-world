@@ -18,7 +18,7 @@ To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own p
 5. Open a second browser profile: Look > pick a character, Worlds > visit, chat, face the NPC and talk (E/Space), open the door.
 
 ## What is in
-Discord and Google login (guests can walk and visit; claiming, building, liking and reporting need an account; plots from before logins can be attached to an account once),
+Discord and Google login (your Discord name and avatar become your identity in the game; guests can walk and visit; claiming, building, liking and reporting need an account; plots from before logins can be attached to an account once),
 hub, one free plot per account, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
 a cozy original town hub (houses, plaza and fountain, pond, flowers, lamps, signposts) and 30 starter tiles,
 16x32 animated characters with swinging arms that breathe and blink while idle (9 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),

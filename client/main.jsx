@@ -327,7 +327,7 @@ function Wardrobe({ look, name, setName, onDone, onClose }) {
   const card = (key, c, label) => <div key={key} className={'pick' + (sel === key ? ' on' : '')} onClick={() => setSel(key)}><Walker c={c} dir={0} /><div>{label}</div></div>;
   return <div className="modal"><div className="box col wardrobe">
     <h2>Who will you be?</h2>
-    <label>Your name <input value={name} maxLength="16" onChange={e => setName(e.target.value)} /></label>
+    <label>Your name <input value={name} maxLength="16" disabled={!setName} title={setName ? '' : 'Your account name'} onChange={e => setName(e.target.value)} /></label>
     <div className="row">{S.PRESETS.map((c, i) => card(i, c, c.name))}{custom && card('custom', custom, 'My drawing')}</div>
     <div><button onClick={() => setDrawing(true)}>{custom && sel === 'custom' ? '✎ Edit my drawing' : '✎ Draw my own'}</button>
       <small> Starts from the selected character: recolour it, or repaint every pixel.</small></div>
@@ -398,6 +398,7 @@ function Dialog({ d, onChoose, onClose, bind }) {
   </>;
 }
 
+const PROVIDER_NAME = { discord: 'Discord', google: 'Google', dev: 'dev' };
 const LOGIN_LABEL = { discord: 'Continue with Discord', google: 'Continue with Google', dev: 'Dev login (local only)' };
 function App() {
   const host = useRef(), view = useRef(), room = useRef(), keys = useRef(new Set());
@@ -417,6 +418,7 @@ function App() {
   // A 401 means the action needs an account: show the login choices instead of an error.
   const guard = fn => async () => { try { await fn(); } catch (e) { e.status === 401 ? setPanel({ kind: 'login', why: true }) : toast(e.message); } };
   const [me, setMe] = useState(null); // { user, providers, legacy }
+  const shownName = me?.user ? me.user.name : name; // logged in: the account (Discord) name, set by the server
   const loadMe = () => api('me').then(setMe, () => setMe({ user: null, providers: [], legacy: 0 }));
   useEffect(() => { loadMe(); if (/[?&]login=failed/.test(location.search)) { toast('Login failed. Please try again.'); history.replaceState(null, '', '/'); } }, []);
   const logout = guard(async () => { await fetch('/auth/logout', { method: 'POST' }); await loadMe(); go('hub'); });
@@ -489,9 +491,11 @@ function App() {
       onWheel={e => { const v = view.current; if (v && editing) v.zoomAdj = Math.max(-8, Math.min(3, v.zoomAdj - Math.sign(e.deltaY))); }} />
     <header>
       <b>{info ? `${info.title} · by ${info.owner}${editing ? ' · DRAFT' : ''}` : 'Connecting…'}</b>
-      <input value={name} maxLength="16" onChange={e => { setName(e.target.value); set('name', e.target.value); }} title="Name (applies on next world)" />
+      <input value={shownName} maxLength="16" disabled={!!me?.user} onChange={e => { setName(e.target.value); set('name', e.target.value); }}
+        title={me?.user ? `Your ${PROVIDER_NAME[me.user.provider] || ''} name` : 'Name (applies on next world)'} />
       <button onClick={() => go('hub')}>Hub</button><button onClick={openWorlds}>Worlds</button><button onClick={openMine}>My plot</button><button onClick={openAdmin}>Review</button>
-      {me && (me.user ? <button title={`Logged in with ${me.user.provider}`} onClick={logout}>Log out {me.user.name}</button>
+      {me && (me.user ? <button className="who" title={`Logged in with ${PROVIDER_NAME[me.user.provider] || me.user.provider}. Click to log out.`} onClick={logout}>
+          {me.user.avatar && <img src={me.user.avatar} alt="" referrerPolicy="no-referrer" />}Log out</button>
         : <button className="primary" onClick={() => setPanel({ kind: 'login' })}>Log in</button>)}
       <button title="Choose your character" onClick={() => setPanel({ kind: 'look' })}>Look</button>
       {where.plotId !== 'hub' && !editing && <><button onClick={guard(async () => toast('Likes: ' + (await api(`plots/${where.plotId}/like`, {})).likes))}>♥ Like</button>
@@ -521,7 +525,7 @@ function App() {
     {editTile && <PixelEditor id={editTile} tile={d.tiles[editTile - 1]} onClose={() => setEditTile(null)} onSave={t => { op({ type: 'tile', id: editTile, tile: t }); setEd({ ...ed, tile: editTile }); setEditTile(null); }} />}
     {editChar && <CharEditor id={editChar} char={d.chars[editChar - 1]} onClose={() => setEditChar(null)} onSave={c => { op({ type: 'char', id: editChar, char: c }); setEd({ ...ed, char: editChar }); setEditChar(null); }} />}
     {npc && <NpcForm npc={npc} chars={d.chars} onClose={() => setNpc(null)} onSave={n => { op({ type: 'npc', npc: n }); setNpc(null); }} onDelete={() => { op({ type: 'delnpc', x: npc.x, y: npc.y }); setNpc(null); }} />}
-    {(!look || panel?.kind === 'look') && <Wardrobe look={look} name={name} setName={n => { setName(n); set('name', n); }}
+    {(!look || panel?.kind === 'look') && <Wardrobe look={look} name={shownName} setName={me?.user ? null : n => { setName(n); set('name', n); }}
       onDone={l => { applyLook(l); setPanel(null); }} onClose={look ? () => setPanel(null) : null} />}
     {panel && panel.kind !== 'look' && <div className="modal"><div className="box col">
       {panel.kind === 'worlds' && <><h3>Worlds</h3>{panel.list.length === 0 && <p>No published worlds yet. Be the first.</p>}
