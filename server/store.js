@@ -94,4 +94,6 @@ const sessionUser = raw => raw ? a.find.get(sha(raw), Date.now()) || null : null
 const endSession = raw => raw && a.end.run(sha(raw));
 const markAttached = id => a.attach.run(id).changes === 1;
 const versionCount = id => sql.prepare('SELECT COUNT(*) c FROM versions WHERE plot = ?').get(id).c;
-module.exports = { db, save, flush, close, ping, versionCount, KEEP, upsertUser, newSession, sessionUser, endSession, markAttached, SESSION_DAYS };
+// A consistent copy of the live database (SQLite's online backup API), taken without pausing the game. Pending changes go in first.
+const snapshot = async file => { flush(); await sql.backup(file); };
+module.exports = { db, save, flush, close, ping, snapshot, DIR, FILE, versionCount, KEEP, upsertUser, newSession, sessionUser, endSession, markAttached, SESSION_DAYS };

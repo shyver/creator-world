@@ -59,6 +59,7 @@ Plain JS, Node 20, no TypeScript, no monorepo.
 - `server/env.js`: loads `.env` on start (existing env vars win; `ENV_FILE=` empty turns it off, which the tests do).
 - `server/auth.js`: login routes (`/auth/:provider`, its callback, `/auth/dev`, `/auth/logout`) and `userOf(req)` from the session cookie.
 - `server/seed.js`: hub map and starter tiles.
+- `server/backup.js`: scheduled snapshots and the off-box hook; `server/restore.js`: `npm run restore`.
 - `client/main.jsx`: React UI and a PixiJS renderer in one file. It is bundled to `public/app.js` (a git-ignored build output).
 - `test/smoke.js`: end-to-end smoke test. It spawns the server on port 2999 with a temp `DATA_DIR`.
 - Deploy: `Dockerfile`, `docker-compose.yml` + `Caddyfile` (TLS), `.env.example`; how-to in `docs/DEPLOY.md`.
@@ -107,7 +108,13 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       Published versions are numbered for good (`n`) and the database refuses to change or delete them. Memory keeps the last 5
       per plot, and the database keeps all of them. Tested by restarting the server in `test/smoke.js`. The users and sessions tables exist
       but are not used yet.
-- [ ] **Backups.** Scheduled snapshots of the DB to off-box storage, plus a documented, tested restore.
+- [~] **Backups.** Scheduled snapshots of the DB to off-box storage, plus a documented, tested restore.
+      Done: `server/backup.js` takes a snapshot every `BACKUP_HOURS` (default 6) with SQLite's online backup API, seals it as one file,
+      checks `integrity_check`, keeps the newest `BACKUP_KEEP` (28) in `BACKUP_DIR`, then runs `BACKUP_CMD` with `BACKUP_FILE` set
+      (rclone, for the off-box copy). IPC `'backup'` takes one now. `npm run restore` (`server/restore.js`) lists snapshots, refuses
+      while the server answers `/healthz` or when the snapshot is damaged, and keeps the replaced DB as `world.before-restore-*.db`.
+      Compose mounts `./backups` for a host-side rclone cron. All tested in `test/smoke.js`, documented in `docs/DEPLOY.md`.
+      Left: configure a real off-box target (rclone remote) on the production host and do one restore drill there.
 - [~] **Deployable.** A Dockerfile or documented host setup, behind TLS (HTTPS/WSS). `trust proxy` configured
       so the rate limit uses the real client IP. `/healthz` endpoint. Graceful shutdown flushes data.
       Done: `Dockerfile`, `docker-compose.yml` with Caddy (automatic HTTPS/WSS), `Caddyfile`, `.env.example`, `docs/DEPLOY.md`;

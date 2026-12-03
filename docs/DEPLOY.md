@@ -16,6 +16,10 @@ get HTTPS and WSS. The client connects to `wss://` on its own when the page is s
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` | | Discord login, on when both are set |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | | Google login, on when both are set |
 | `DEV_LOGIN` | off | `1` adds a one-click local login. Ignored when `NODE_ENV=production` |
+| `BACKUP_DIR` | `DATA_DIR/backups` | Where snapshots go |
+| `BACKUP_HOURS` | 6 | Hours between snapshots. `0` turns them off |
+| `BACKUP_KEEP` | 28 | Snapshots kept in `BACKUP_DIR` (28 at 6 hours is a week) |
+| `BACKUP_CMD` | empty | Shell command run after each snapshot with `BACKUP_FILE` set, to copy it off the server |
 | `DOMAIN` | | Only for the Docker Compose setup: the public hostname Caddy gets a certificate for |
 
 `.env.example` lists them. Copy it to `.env`, which git ignores. The server reads `.env` from the project folder when it starts
@@ -81,8 +85,50 @@ Do not expose port 2567 to the internet directly: without the proxy there is no 
 - Edits are batched for up to 1 second, so a hard kill (`SIGKILL`, a power cut) can lose about 1 second of edits. Published
   versions are already in the database by then.
 
+## Backups and restore
+
+Every `BACKUP_HOURS` (default 6) the server copies the live database with SQLite's online backup API, so players are not
+paused. Each snapshot is one self-contained file, `world-<UTC time>.db` in `BACKUP_DIR`. It must pass `PRAGMA integrity_check`
+before it is kept, and only the newest `BACKUP_KEEP` stay. Results go to the log as `Backup ...` or `Backup failed: ...`.
+
+A snapshot on the same disk does not survive the disk, so **set up an off-box copy**. After each snapshot the server runs
+`BACKUP_CMD` in a shell with `BACKUP_FILE` set to the new file. With [rclone](https://rclone.org) (S3, Backblaze B2, Google
+Drive and more), after `rclone config` has made a remote called `offsite`:
+
+```sh
+BACKUP_CMD=rclone copy "$BACKUP_FILE" offsite:creator-world-backups
+```
+
+The log line says `off-box copy ok` or `off-box copy failed: ...`. Use the storage's own lifecycle rules to expire old copies.
+
+**Docker Compose:** the image has no rclone, so copy from the host instead. Compose puts the snapshots in `./backups` next to
+`docker-compose.yml`. Create it for the container's `node` user before the first start, then add a host cron job:
+
+```sh
+mkdir -p backups && sudo chown 1000:1000 backups
+# crontab -e
+15 */6 * * * rclone copy /srv/creator-world/backups offsite:creator-world-backups
+```
+
+**Restore** (the server must be stopped; the script refuses while `/healthz` answers on `PORT`):
+
+```sh
+npm run restore                       # list snapshots
+npm run restore -- latest             # or a file name from the list, or a path to a downloaded copy
+```
+
+It checks the snapshot first and refuses a damaged one. The current database is saved next to it as
+`world.before-restore-<UTC time>.db`, so a restore can itself be undone. Then start the server again. With Docker Compose:
+
+```sh
+docker compose stop app
+docker compose run --rm --no-deps app npm run restore -- latest
+docker compose start app
+```
+
+To restore a copy from off-box storage, download it first (`rclone copy offsite:creator-world-backups/<file> .`) and pass its
+path. `test/smoke.js` tests snapshots, pruning, the off-box command, the refusals and a full restore.
+
 ## Not covered yet
 
-- **Backups.** These are still a P0 item. Until then, copy the database safely while the server runs with
-  `sqlite3 world.db ".backup backup.db"` (do not just copy the file, because of WAL), and keep copies off the server.
 - One process only: rooms and the rate limit live in memory, so do not run more than one copy against the same data.

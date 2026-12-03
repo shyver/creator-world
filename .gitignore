@@ -5,3 +5,4 @@ public/app.js
 .env.*
 !.env.example
 .claude/settings.local.json
+backups/

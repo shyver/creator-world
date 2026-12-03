@@ -1,4 +1,4 @@
-const { spawn } = require('child_process'), http = require('http'), assert = require('assert'), os = require('os'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process'), http = require('http'), assert = require('assert'), os = require('os'), fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { Client } = require('colyseus.js');
 const { PRESETS } = require('../shared/sprites');
 const PORT = 2999, URL = 'http://localhost:' + PORT, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-'));
@@ -19,6 +19,10 @@ const FAKE = 2998, fake = http.createServer((req, res) => { let body = ''; req.o
   if (req.url === '/discord/me') return send(req.headers.authorization === 'Bearer at' ? { id: '123', username: 'disco_user', global_name: 'Disco Inferno Dancer', avatar: 'a1b2' } : {});
   res.statusCode = 404; res.end(); }); }).listen(FAKE);
 const AUTH_ENV = { ENV_FILE: '', DEV_LOGIN: '1', DISCORD_CLIENT_ID: 'cid', DISCORD_CLIENT_SECRET: 'sec', OAUTH_TEST_BASE: 'http://localhost:' + FAKE, PUBLIC_URL: URL };
+// Backups go to their own folders; scheduling is off so the test triggers each one over IPC.
+const bdir = path.join(dir, 'snaps'), offdir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-off-'));
+const BACKUP_ENV = { BACKUP_DIR: bdir, BACKUP_HOURS: '0', BACKUP_KEEP: '2', BACKUP_CMD: 'node test/offbox.js', OFFBOX_DIR: offdir };
+const restore = arg => spawnSync('node', ['server/restore.js', ...(arg ? [arg] : [])], { encoding: 'utf8', env: { ...process.env, ENV_FILE: '', PORT, DATA_DIR: dir, BACKUP_DIR: bdir } });
 const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...AUTH_ENV, ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
   s.ready = new Promise(r => s.stdout.on('data', d => /Creator World on/.test(d) && r())); return s; };
 let srv = start();
@@ -204,7 +208,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const zed = await loginAs('zed'); assert.equal((await api(`plots/${id}/like`, {}, { cookie: zed }))[0], 200); // unwritten: flushes are batched for 1s
   srv.send('shutdown'); const code = await new Promise(r => srv.once('exit', r));
   assert.equal(code, 0, 'clean exit'); await sleep(100); assert.ok(left, 'connected players are disconnected cleanly');
-  srv = start({ TRUST_PROXY: '1' }); await srv.ready;
+  srv = start({ TRUST_PROXY: '1', ...BACKUP_ENV }); await srv.ready;
   const w = (await api('worlds'))[1].find(w => w.id === id);
   assert.deepEqual([w.version, w.likes, w.title], [2, 2, 'T'], 'published versions and likes survive a restart, even the last batched write');
   assert.equal((await api('mine', undefined, { cookie: owner }))[1][0].status, 'live', 'sessions survive a restart');
@@ -224,5 +228,27 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal(sql.prepare('SELECT COUNT(*) c FROM versions').get().c, 2);
   assert.throws(() => sql.prepare("UPDATE versions SET data = '{}'").run(), /immutable/);
   assert.throws(() => sql.prepare('DELETE FROM versions').run(), /immutable/); sql.close();
+  // Backups: a snapshot is taken while the server runs, checked, pruned to BACKUP_KEEP, and handed to BACKUP_CMD.
+  const snap = () => new Promise(r => { srv.once('message', r); srv.send('backup'); });
+  const shots = []; for (let i = 0; i < 3; i++) { shots.push(await snap()); await sleep(5); }
+  assert.ok(shots.every(m => m.backup && m.backup.offbox === 'ok'), 'backups succeed and are copied off-box');
+  assert.deepEqual(shots.map(m => m.backup.pruned), [0, 0, 1], 'only the newest BACKUP_KEEP are kept');
+  assert.deepEqual(fs.readdirSync(bdir).sort(), shots.slice(1).map(m => path.basename(m.backup.file)), 'the oldest one is gone, no temp files left: ' + fs.readdirSync(bdir));
+  assert.equal(fs.readdirSync(offdir).length, 3, 'the off-box copy keeps its own history');
+  const likesIn = f => { const d = new (require('better-sqlite3'))(f, { readonly: true }); try { return JSON.parse(d.prepare('SELECT meta FROM plots WHERE id = ?').get(id).meta).likes.length; } finally { d.close(); } };
+  assert.equal(likesIn(shots[2].backup.file), 2, 'the snapshot holds the live data');
+  // A change after the last snapshot, written to disk.
+  assert.equal((await api(`plots/${id}/like`, {}, { cookie: await loginAs('yan') }))[1].likes, 3); await sleep(1300);
+  const listed = restore(); assert.equal(listed.status, 0); assert.match(listed.stdout, new RegExp(path.basename(shots[2].backup.file).replace(/\./g, '\.')), 'npm run restore lists snapshots');
+  const busy = restore('latest'); assert.equal(busy.status, 1); assert.match(busy.stderr, /server is running/, 'restore refuses while the server runs');
+  srv.send('shutdown'); await new Promise(r => srv.once('exit', r));
+  fs.writeFileSync(path.join(dir, 'junk.db'), 'not a database at all'.repeat(100));
+  const junk = restore(path.join(dir, 'junk.db')); assert.equal(junk.status, 1); assert.match(junk.stderr, /integrity/, 'a damaged snapshot is refused');
+  assert.equal(likesIn(path.join(dir, 'world.db')), 3, 'and the database is left alone');
+  const done = restore('latest'); assert.equal(done.status, 0, done.stderr);
+  const kept = fs.readdirSync(dir).find(f => /^world\.before-restore-.*\.db$/.test(f)); assert.ok(kept, 'the replaced database is kept');
+  assert.equal(likesIn(path.join(dir, kept)), 3, 'with the newest change in it');
+  srv = start(); await srv.ready;
+  assert.equal((await api('worlds'))[1].find(w => w.id === id).likes, 2, 'after a restore the server runs on the snapshot');
   console.log('ALL TESTS PASSED');
 })().then(() => 0, e => (console.error(e), 1)).then(c => { srv.kill(); process.exit(c); });

@@ -9,6 +9,7 @@ services:
       TRUST_PROXY: "1" # Caddy is the one proxy in front, so req.ip is the real client
     volumes:
       - data:/data
+      - ./backups:/data/backups # snapshots, readable on the host for an off-box copy (see docs/DEPLOY.md: chown 1000 first)
     stop_grace_period: 15s # shutdown drains rooms and flushes the database
   caddy:
     image: caddy:2

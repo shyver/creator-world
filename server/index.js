@@ -211,5 +211,8 @@ async function shutdown(code = 0) {
 }
 for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => shutdown());
 process.on('message', m => m === 'shutdown' && shutdown()); // for tests and process managers without signals (Windows)
+// Scheduled backups (server/backup.js). The IPC message 'backup' takes one now and answers { backup } or { backupError }.
+const backups = require('./backup'); backups.schedule();
+process.on('message', m => m === 'backup' && backups.backup().then(r => process.send?.({ backup: r }), e => process.send?.({ backupError: e.message })));
 process.on('uncaughtException', e => { console.error(e); shutdown(1); });
 game.listen(PORT).then(() => console.log(`Creator World on http://localhost:${PORT}` + (ADMIN_KEY ? '' : ' (set ADMIN_KEY to enable review)')));

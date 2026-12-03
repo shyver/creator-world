@@ -29,7 +29,7 @@ a 48-colour palette, a handheld-style camera (about 16x12 tiles, crisp pixels),
 pixel editor (JSON import/export), three map layers (ground, objects, and an above layer drawn over players),
 framed dialogue box with typewriter text and a choice list, collision, doors,
 NPCs with up to 3 choices and item gates, live co-building, manual review, immutable published versions, likes, reports, delist,
-a Dockerfile and Compose setup with automatic HTTPS, `/healthz`, a proxy-aware rate limit (`TRUST_PROXY`) and a graceful shutdown that saves everything.
+a Dockerfile and Compose setup with automatic HTTPS, `/healthz`, a proxy-aware rate limit (`TRUST_PROXY`) a graceful shutdown that saves everything, and scheduled, integrity-checked database snapshots with an off-box copy hook and a tested `npm run restore`.
 
 ## What is out (on purpose)
 Paid land, auctions, burn events, exploration unlocks, Patreon links, VIP zones, Discord/Google login, hub shards,
@@ -46,7 +46,7 @@ JSON arrays (stored as JSON in SQLite) instead of binary tiles; plain JS instead
 | SQLite, single process | Will not reach ~1k concurrent until load tested; a crash can lose about 1 s of edits | Load test |
 | No undo | A wrong big brush stroke is permanent | Undo stack |
 | Weak moderation | Chat and names are unfiltered | Filters, bans, audit trail |
-| No backups | A lost disk loses every plot | Scheduled off-box snapshots of data/world.db |
+| Off-box backups need setup | Snapshots stay on the server until `BACKUP_CMD` or a host cron copies them away | Configure rclone on the real host |
 
 ## Pitch to creators
 "Draw your own land in the browser, give its characters a story, and invite people in. No download, no code, your name on the gate."
