@@ -1,3 +1,4 @@
+require('./env'); // .env first: auth, storage and the port read their settings when they load
 const path = require('path'), http = require('http'), crypto = require('crypto'), express = require('express');
 const { Server, Room } = require('@colyseus/core');
 const { WebSocketTransport } = require('@colyseus/ws-transport');

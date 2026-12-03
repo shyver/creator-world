@@ -18,7 +18,8 @@ get HTTPS and WSS. The client connects to `wss://` on its own when the page is s
 | `DEV_LOGIN` | off | `1` adds a one-click local login. Ignored when `NODE_ENV=production` |
 | `DOMAIN` | | Only for the Docker Compose setup: the public hostname Caddy gets a certificate for |
 
-`.env.example` lists them. Copy it to `.env`, which git ignores.
+`.env.example` lists them. Copy it to `.env`, which git ignores. The server reads `.env` from the project folder when it starts
+(`server/env.js`). Variables already set in the environment win, and `ENV_FILE` points it at another file (empty turns it off).
 
 ## Login (Discord and Google)
 

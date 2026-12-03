@@ -18,7 +18,7 @@ const FAKE = 2998, fake = http.createServer((req, res) => { let body = ''; req.o
   if (req.url === '/discord/token') { const f = new URLSearchParams(body); fake.form = f; return send(f.get('client_secret') === 'sec' && f.get('code') === 'good' ? { access_token: 'at' } : { error: 'invalid_grant' }); }
   if (req.url === '/discord/me') return send(req.headers.authorization === 'Bearer at' ? { id: 'd123', username: 'disco_user', global_name: 'Disco' } : {});
   res.statusCode = 404; res.end(); }); }).listen(FAKE);
-const AUTH_ENV = { DEV_LOGIN: '1', DISCORD_CLIENT_ID: 'cid', DISCORD_CLIENT_SECRET: 'sec', OAUTH_TEST_BASE: 'http://localhost:' + FAKE, PUBLIC_URL: URL };
+const AUTH_ENV = { ENV_FILE: '', DEV_LOGIN: '1', DISCORD_CLIENT_ID: 'cid', DISCORD_CLIENT_SECRET: 'sec', OAUTH_TEST_BASE: 'http://localhost:' + FAKE, PUBLIC_URL: URL };
 const start = (env = {}) => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k', ...AUTH_ENV, ...env }, stdio: ['ignore', 'pipe', 'inherit', 'ipc'] });
   s.ready = new Promise(r => s.stdout.on('data', d => /Creator World on/.test(d) && r())); return s; };
 let srv = start();
@@ -65,6 +65,14 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   for (let i = 0; i < 500; i++) assert.match(R.guestName(), /^[A-Z][a-z]+[A-Z][a-z]+$/); // whole words, never cut
   assert.equal(R.guestName(() => 0), 'SoggyPossum'); const rolls = [.81, .62, 0, 0]; assert.equal(R.guestName(() => rolls.shift()), 'SoggyPossum', 'SuspiciousCryptid is too long: re-rolled');
   await srv.ready;
+  // .env loading: quotes and comments handled, variables already set win, ENV_FILE= empty turns it off.
+  const envFile = path.join(dir, 'test.env');
+  fs.writeFileSync(envFile, ['# comment', 'GOOGLE_CLIENT_ID=gid # trailing note', 'export GOOGLE_CLIENT_SECRET="s3 cr#et"', 'PORT=1', '', 'not a line'].join('\n'));
+  const envOut = o => JSON.parse(require('child_process').execFileSync('node', ['-e',
+    "require('./server/env'); const e = process.env; console.log(JSON.stringify([e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET, e.PORT]))"],
+    { env: { ...process.env, GOOGLE_CLIENT_ID: undefined, GOOGLE_CLIENT_SECRET: undefined, PORT: '5', ...o } }).toString());
+  assert.deepEqual(envOut({ ENV_FILE: envFile }), ['gid', 's3 cr#et', '5'], '.env values load; the shell wins');
+  assert.deepEqual(envOut({ ENV_FILE: '' }), [null, null, '5'].map(v => v ?? undefined), 'ENV_FILE= turns it off');
 
   // Accounts. Guests can walk and visit but not claim, like, report, join a team or build.
   for (const [u, b] of [['claim', { title: 'x' }], ['join-team', { invite: 'inv' }], ['plots/old1/like', {}], ['plots/old1/report', { reason: 'r' }], ['attach', {}]])

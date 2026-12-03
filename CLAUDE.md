@@ -56,6 +56,7 @@ Plain JS, Node 20, no TypeScript, no monorepo.
   versions and new reports in one transaction, batched for up to 1s. An old `world.json` is imported once on start and renamed to
   `world.json.migrated`. Tables: plots (meta JSON, draft, pending), versions (insert-only, enforced by triggers), reports,
   users (with `attached`) and sessions (hashed ids), meta.
+- `server/env.js`: loads `.env` on start (existing env vars win; `ENV_FILE=` empty turns it off, which the tests do).
 - `server/auth.js`: login routes (`/auth/:provider`, its callback, `/auth/dev`, `/auth/logout`) and `userOf(req)` from the session cookie.
 - `server/seed.js`: hub map and starter tiles.
 - `client/main.jsx`: React UI and a PixiJS renderer in one file. It is bundled to `public/app.js` (a git-ignored build output).

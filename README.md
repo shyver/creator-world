@@ -7,6 +7,7 @@
     npm test
 Windows PowerShell: `$env:ADMIN_KEY="pick-a-long-secret"; npm start`
 
+Settings such as login keys go in a `.env` file in the project folder (copy `.env.example`); the server loads it on start.
 To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own proxy), see [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Demo loop (use this to pitch)
