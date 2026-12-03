@@ -74,7 +74,7 @@ const bush = (x, y) => {
   return y > 11 || (x * 5 + y * 3) % 7 === 0 ? 'd' : 'g';
 };
 // Plaza variants share the cobble grid (3x3 stones, offset rows) so any mix of them tiles seamlessly.
-// kind: worn (recoloured and chipped stones), cracked, mossy (green joints), inlay (terracotta mosaic), wet / damp (some stones
+// kind: worn (recoloured and chipped stones), cracked, mossy (green joints), wet / damp (some stones
 // darkened, with a sheen),
 // puddle / puddle2 (wet stones with standing water).
 const PUDDLES = { puddle: [[6, 8, 5.5, 3.4], [10.5, 10, 4.5, 3], [4, 11, 2.6, 2], [12.5, 4, 2, 1.4]], puddle2: [[9, 6, 4.2, 2.6], [6, 8, 3, 2], [3, 13, 1.6, 1.2]] };
@@ -92,11 +92,10 @@ const plaza = kind => (x, y) => {
   if (joint) return kind === 'mossy' && (x * 5 + y * 3) % 7 < 3 ? ((x + y) % 2 ? 'g' : 'G') : 'm';
   if (kind === 'mossy' && x === 5 && y === 7) return 'G';
   if (wet && soaked) return lit ? 'l' : 'w';
-  if (kind === 'inlay' && (sx + sy) % 2) return lit ? 'R' : 'r'; // terracotta mosaic
   if (kind === 'worn') { if (h === 7 && (x + ox) % 4 === 2 && y % 4 === 2) return 'm'; if (h < 3) return lit ? 'h' : 't'; if (h < 5) return lit ? 'h' : 'u'; }
   return lit ? 'h' : 's';
 };
-const PLAZA = { s: 47, m: 14, h: 13, t: 23, u: 21, c: 15, g: 36, G: 37, r: 19, R: 20, w: 14, M: 15, l: 43, p: 42, d: 15 };
+const PLAZA = { s: 47, m: 14, h: 13, t: 23, u: 15, c: 15, g: 36, G: 37, w: 14, l: 43, p: 42, d: 15 };
 const cobble = (x, y) => { const ox = (Math.floor(y / 4) % 2) * 2; return y % 4 === 3 || (x + ox) % 4 === 3 ? 'm' : (x + ox) % 4 === 0 && y % 4 === 0 ? 'h' : 's'; };
 
 // An original 48x64 plaza fountain in 3/4 view, split into 3x4 tiles: the top row (the jet's crown) goes on the above layer so the
@@ -143,7 +142,7 @@ const fountainPart = (tx, ty) => tile(`fountain ${['top', 'upper', 'middle', 'bo
 // Tile ids are positions in this list (1-based) and stay stable: 1-10 existed before the town tiles were added.
 const T = { GRASS: 1, PATH: 2, WALL: 3, WATER: 4, BUSH: 5, GATE: 6, TREE: 7, FLOWERS: 11, PLAZA: 12, FENCE: 13, LAMP_TOP: 14, LAMP: 15,
   HOUSE_WALL: 16, WINDOW: 17, DOOR: 18, ROOF: { red: 19, blue: 25 }, FOUNTAIN: 31,
-  WORN: 43, CRACKED: 44, MOSSY: 45, INLAY: 46, WET: 47, PUDDLE: 48, PUDDLE2: 49, DAMP: 50 };
+  WORN: 43, CRACKED: 44, MOSSY: 45, WET: 46, PUDDLE: 47, PUDDLE2: 48, DAMP: 49 };
 const starterTiles = () => [
   tile('grass', grass, GRASS),
   tile('path', (x, y) => { const h = (x * 5 + y * 11) % 17; return h === 0 ? 's' : h === 9 ? 'l' : 'p'; }, { p: 21, s: 20, l: 23 }),
@@ -161,9 +160,9 @@ const starterTiles = () => [
   tile('house wall', plaster, WALL, true), tile('house window', windowArt, WALL, true), tile('house door', doorArt, WALL, true),
   ...roofSet('red'), ...roofSet('blue'),
   ...[0, 1, 2, 3].flatMap(ty => [0, 1, 2].map(tx => fountainPart(tx, ty))), // 31-42, row by row
-  ...['worn', 'cracked', 'mossy', 'inlay', 'wet'].map(k => tile(`plaza stones ${k}`, plaza(k), PLAZA)), // 43-47
-  tile('plaza puddle', plaza('puddle'), PLAZA), tile('plaza puddle small', plaza('puddle2'), PLAZA), // 48-49
-  tile('plaza stones damp', plaza('damp'), PLAZA), // 50
+  ...['worn', 'cracked', 'mossy', 'wet'].map(k => tile(`plaza stones ${k}`, plaza(k), PLAZA)), // 43-46
+  tile('plaza puddle', plaza('puddle'), PLAZA), tile('plaza puddle small', plaza('puddle2'), PLAZA), // 47-48
+  tile('plaza stones damp', plaza('damp'), PLAZA), // 49
 ];
 
 const at = (x, y) => y * SIZE + x;
@@ -186,7 +185,7 @@ function house(d, x0, y0, w, colour) {
 const npc = (x, y, char, name, text, choices = [], dir = 0) => ({ x, y, char, dir, name, text, requires: '', lockedText: '', gives: '', emote: '',
   choices: choices.map(([label, reply]) => ({ label, reply, gives: '' })) });
 
-// The plaza: a terracotta inlay ring, stones worn here and there, and a splash zone round the fountain. The fountain is not
+// The plaza: stones worn, cracked and mossy here and there, and a splash zone round the fountain. The fountain is not
 // perfect: it throws water over its rim, mostly east with the wind, so the stones there are wet and puddled.
 function plazaAt(x, y, r) {
   const k = (((x * 73856093) ^ (y * 19349663)) >>> 0) % 100;
@@ -194,7 +193,6 @@ function plazaAt(x, y, r) {
   if (wet > 0.5) return k < 30 ? T.PUDDLE : k < 50 ? T.PUDDLE2 : T.WET;
   if (wet > 0.25) return k < 12 ? T.PUDDLE2 : k < 85 ? T.WET : T.MOSSY;
   if (wet > 0) return k < 70 ? T.DAMP : T.MOSSY;
-  if (r > 4.6 && r < 5.5) return T.INLAY;
   return k < 14 ? T.WORN : k < 20 ? T.CRACKED : k < 25 ? T.MOSSY : T.PLAZA;
 }
 

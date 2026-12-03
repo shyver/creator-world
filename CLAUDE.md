@@ -149,12 +149,12 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 - [x] Idle life: standing characters breathe (1px bob) and blink, and NPCs glance around and turn back. All of it is derived
       client-side from each direction's stand frame, so player-drawn characters animate too. A character whose 12 frames are
       identical (the signpost) counts as a still object. Hands are 2x2 pixels so they read at 1x.
-- [x] Hub redrawn as an original cozy town: 50 starter tiles (paths, plaza, flowers, fences, lamps, timber houses
+- [x] Hub redrawn as an original cozy town: 49 starter tiles (paths, plaza, flowers, fences, lamps, timber houses
       with red/blue roofs whose top rows sit in the above layer, and a 3x4-tile round stone fountain with a pedestal and a water jet
       whose crown is in the above layer, animated client-side by `fountainFx`: droplets, falling water, ripples), 4 houses, a pond,
       a forest border and 7 NPCs including signposts and Riff by the fountain.
-      New plots get the same 50 tiles (tile ids only ever grow: the fountain is 31-42, plaza variants 43-50).
-      The plaza mixes worn, cracked and mossy stones with a terracotta mosaic ring. The fountain is imperfect on purpose: the stones
+      New plots get the same 49 tiles (the fountain is 31-42, plaza variants 43-49).
+      The plaza mixes worn, cracked and mossy stones. The fountain is imperfect on purpose: the stones
       round it are wet and puddled (more to the east, with the wind), and the client throws stray droplets that splash on the floor.
       Riff (backwards snapback, goatee, wallet chain) is an original late-90s look. Presets are never likenesses of real people. Existing saved plots keep their own tiles (no migration needed).
 - [x] UI chrome restyled: header, footer, side panels, modals and notices share the dialogue box frame (cream panel, dark

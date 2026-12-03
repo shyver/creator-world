@@ -44,7 +44,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.ok(!R.blocked(hub, 32, 30, new Set()), 'walk behind the jet');
   // The plaza is weathered, and the stones round the fountain are wet from its spray.
   const tileName = (x, y) => hub.tiles[hub.ground[y * R.SIZE + x] - 1].name;
-  for (const k of ['worn', 'cracked', 'mossy', 'inlay']) assert.ok(hub.ground.some(id => hub.tiles[id - 1].name === 'plaza stones ' + k), k + ' stones in the plaza');
+  for (const k of ['worn', 'cracked', 'mossy']) assert.ok(hub.ground.some(id => hub.tiles[id - 1].name === 'plaza stones ' + k), k + ' stones in the plaza');
   assert.ok([[34, 32], [35, 31], [34, 33], [30, 32]].filter(([x, y]) => /puddle|wet|damp/.test(tileName(x, y))).length >= 3, 'wet stones round the fountain');
   assert.ok(!/puddle|wet|damp/.test(tileName(32, 38)), 'dry further away');
   const riff = hub.npcs.find(n => n.name === 'Riff');
