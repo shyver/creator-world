@@ -171,7 +171,18 @@ class View {
       if (Math.random() < .75) f.drops.push({ x: JX + (Math.random() - .5), y: 5, vx: (Math.random() - .5) * 26, vy: -12 - Math.random() * 10, end: BOWL });
       else { const side = Math.random() < .5 ? -1 : 1; f.drops.push({ x: JX + side * 7.5, y: 23, vx: side * (2 + Math.random() * 3), vy: 4, end: BASIN + 2 }); }
     }
-    f.drops = f.drops.filter(d => { d.vy += 70 * dt; d.x += d.vx * dt; d.y += d.vy * dt; return d.y < d.end && d.vy > -60; });
+    // The fountain is not perfect: now and then the jet throws water over the rim (mostly east, with the wind) onto the stones.
+    for (f.stray = (f.stray || 0) + dt * 4; f.stray >= 1; f.stray--) {
+      const east = Math.random() < .7 ? 1 : -1;
+      f.drops.push({ x: JX, y: 6, vx: east * (24 + Math.random() * 26), vy: -26 - Math.random() * 14, end: 46 + Math.random() * 26, stray: true });
+    }
+    f.splashes = (f.splashes || []).filter(p => (p.t += dt) < .35);
+    f.drops = f.drops.filter(d => { d.vy += 70 * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.y < d.end) return true;
+      // Lands: on the stones it splashes; anything that drops back into the basin just joins the water.
+      if (d.stray && ((d.x - JX) / 23.5) ** 2 + ((d.y - BASIN) / 13) ** 2 > 1.1) f.splashes.push({ x: d.x, y: d.y, t: 0 }); return false; });
+    for (const p of f.splashes) { const k = p.t / .35, o = { color: 0xa9d0f5, alpha: 1 - k }, r = 1 + k * 4;
+      g.rect(Math.round(p.x - r), Math.round(p.y), 1, 1).fill(o).rect(Math.round(p.x + r), Math.round(p.y), 1, 1).fill(o)
+        .rect(Math.round(p.x - r * .5), Math.round(p.y - 1 - k * 3), 1, 1).fill(o).rect(Math.round(p.x + r * .5), Math.round(p.y - 1 - k * 3), 1, 1).fill(o); }
     for (const d of f.drops) px(d.x, d.y, d.vy < 0 ? 0xf4f4f4 : 0x73eff7);
     for (let i = 0; i < 3; i++) { const y = 19 - ((now * 30 + i * 5) % 14); px(23 + (i % 2), y, 0xf4f4f4); px(23 + (i % 2), y + 1, 0xa9d0f5); }
     for (let k = 0; k < 2; k++) { // two rings expanding from the column's foot, as dots on the water

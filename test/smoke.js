@@ -42,6 +42,11 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal(fountainTiles.length, 12, '12 fountain tiles');
   for (let x = 31; x <= 33; x++) { assert.ok(R.blocked(hub, x, 32, new Set()), 'fountain basin is solid'); assert.ok(fountainTiles.includes(hub.above[30 * R.SIZE + x])); }
   assert.ok(!R.blocked(hub, 32, 30, new Set()), 'walk behind the jet');
+  // The plaza is weathered, and the stones round the fountain are wet from its spray.
+  const tileName = (x, y) => hub.tiles[hub.ground[y * R.SIZE + x] - 1].name;
+  for (const k of ['worn', 'cracked', 'mossy', 'inlay']) assert.ok(hub.ground.some(id => hub.tiles[id - 1].name === 'plaza stones ' + k), k + ' stones in the plaza');
+  assert.ok([[34, 32], [35, 31], [34, 33], [30, 32]].filter(([x, y]) => /puddle|wet|damp/.test(tileName(x, y))).length >= 3, 'wet stones round the fountain');
+  assert.ok(!/puddle|wet|damp/.test(tileName(32, 38)), 'dry further away');
   const riff = hub.npcs.find(n => n.name === 'Riff');
   assert.equal(hub.chars[riff.char - 1].name, 'Riff', 'Riff hangs out in the hub as himself'); assert.match(riff.text, /biscuit look limp/);
   for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');
