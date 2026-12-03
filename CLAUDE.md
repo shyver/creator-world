@@ -147,6 +147,10 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       The first is `scuba` (the scuba dance: one paw pinches the nose, the other sways, bubbles rise). The Guide does it.
       Emote frames are drawn client-side from the character's front stand frame and colour roles, so any character can dance.
       Only the dance move is referenced. Never copy art from the viral GIFs of it (one uses a Disney character).
+- [x] Hub cats: 14 named cats (8 original coats, 16x16 sprites from `catSprite()` in `shared/sprites.js`) roam the hub. The server
+      simulates them in `server/cats.js` (limits in `CATS` in `shared/rules.js`): they amble, get zoomies, sit, nap (a floating z),
+      bolt when someone steps on their tile, and stay near spawn on open ground. Face a cat and press A to pet it: it turns to you,
+      shows hearts and "purr", and has a short cooldown. Cats exist only in the hub, never in plots.
 
 ### P1: needed for a good first public impression
 - [ ] **Undo/redo** in the map painter and the pixel editor.

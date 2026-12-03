@@ -18,7 +18,7 @@ let srv = start();
 const sleep = ms => new Promise(r => setTimeout(r, ms)), owner = 'o'.repeat(32), other = 'x'.repeat(32);
 const api = async (u, body, h = {}) => { const r = await fetch(URL + '/api/' + u, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...h }, body: body && JSON.stringify(body) }); return [r.status, await r.json()]; };
 async function join(o) { const r = await new Client('ws://localhost:' + PORT).joinOrCreate('plot', o); const log = {};
-  for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'flags', 'chat', 'face', 'skin', 'skins']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
+  for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'flags', 'chat', 'face', 'skin', 'skins', 'cats', 'pet']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
 const me = (log, name) => log.state.at(-1).find(e => e[1] === name); // [id, name, x, y, dir, avatar]
 const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep(ms); r.send('input', { dx: 0, dy: 0 }); await sleep(300); };
 
@@ -28,6 +28,19 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.ok(hub.tiles.every(R.cleanTile) && hub.chars.every(R.cleanChar));
   assert.ok(!R.blocked(hub, hub.spawn.x, hub.spawn.y, new Set()), 'hub spawn is walkable');
   for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');
+  // Hub cats (seeded): they stay on open ground, never share a tile, wander, get the zoomies, bolt when stepped on, and can be petted.
+  const C = require('../server/cats'); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const cats = C.makeCats(hub, rnd), spots = () => cats.map(c => c.x + ',' + c.y).join(' '), before = spots();
+  assert.equal(cats.length, R.CATS.count); const sitter = { x: cats[0].x, y: cats[0].y }; let zoomies = false, naps = false;
+  for (let i = 0; i < 1200; i++) {
+    C.tickCats(cats, hub, [sitter], .05, i * .05, rnd); zoomies ||= cats.some(c => c.left && c.step === R.CATS.run); naps ||= cats.some(c => c.pose === C.SLEEP);
+    assert.equal(new Set(spots().split(' ')).size, cats.length, 'one cat per tile');
+    for (const c of cats) assert.ok(!R.blocked(hub, c.x, c.y, new Set()) && !(c.x === sitter.x && c.y === sitter.y), c.name + ' stays on open ground');
+  }
+  assert.notEqual(spots(), before, 'cats move'); assert.ok(zoomies && naps, 'cats get the zoomies and nap');
+  assert.ok(C.petCat(cats[1], 2, 100)); assert.deepEqual([cats[1].pose, cats[1].dir, cats[1].left], [C.HAPPY, 2, 0], 'a petted cat stops and turns to you');
+  assert.ok(!C.petCat(cats[1], 2, 100.5), 'petting cooldown'); assert.ok(C.petCat(cats[1], 0, 102));
+  assert.equal(C.catView(cats)[1][7], cats[1].name);
   // Presets: valid, animated, standing on the bottom row, and tall (hair or ears reach row 4 or above).
   for (const c of PRESETS) {
     assert.ok(R.cleanChar(c), c.name + ' is valid'); assert.ok(new Set(c.frames.map(f => f.join())).size >= 9, c.name + ' animates');
@@ -103,6 +116,11 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const cat = await join({ plotId: id, mode: 'live', v: 1, token: 'c'.repeat(32), name: 'Cat' });
   assert.equal(cat.log.skins[0][0][1].name, 'Bobby', 'late joiners receive existing custom characters');
   v.r.send('look', 5); await sleep(200); assert.equal(me(v.log, 'Bob')[5], 5); assert.equal(cat.log.skin.at(-1).char, null);
+
+  // The hub room has cats; plots do not. Updates arrive as the cats move.
+  const hubber = await join({ plotId: 'hub', mode: 'live', v: 0, token: 'h'.repeat(32), name: 'Hal' });
+  assert.equal(hubber.log.cats[0].length, R.CATS.count); assert.ok(!v.log.cats, 'no cats in player plots');
+  await sleep(1500); assert.ok(hubber.log.cats.length > 1, 'cat updates are sent'); hubber.r.leave();
 
   // Storage: world.json was imported into SQLite once and kept as a backup, and everything survives a restart.
   assert.ok(fs.existsSync(path.join(dir, 'world.db')), 'SQLite database created');

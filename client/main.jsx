@@ -69,12 +69,14 @@ class View {
     this.app = new Application();
     await this.app.init({ resizeTo: el, background: '#1a1c2c', antialias: false, roundPixels: true, resolution: devicePixelRatio || 1, autoDensity: true });
     el.appendChild(this.app.canvas); this.world = new Container(); this.app.stage.addChild(this.world);
-    this.map = new Container(); this.over = new Container(); this.over.sortableChildren = true; this.top = new Container(); this.world.addChild(this.map, this.over, this.top);
+    this.map = new Container(); this.over = new Container(); this.over.sortableChildren = true; this.top = new Container(); this.fx = new Container(); this.world.addChild(this.map, this.over, this.top, this.fx);
+    this.cats = new Map(); this.catSets = {}; this.floaters = [];
     this.avatars = new Map(); this.skins = new Map(); this.npcs = []; this.zoom = 3; this.zoomAdj = 0; this.cam = { x: 32, y: 32 }; this.textures = []; this.charTex = [];
     this.presetTex = S.PRESETS.map(charTextures);
     this.app.ticker.add(t => this.frame(t.deltaMS / 1000));
   }
   load(d) {
+    this.setCats([]); // cats belong to the hub room; a new room sends its own
     this.d = d; this.textures = d.tiles.map(t => tex(tileCanvas(t))); this.charTex = (d.chars || []).map(charTextures);
     this.draw();
   }
@@ -127,6 +129,30 @@ class View {
     for (const [id, a] of this.avatars) if (!seen.has(id)) { a.c.destroy({ children: true }); this.avatars.delete(id); this.skins.delete(id); }
   }
   say(id, text) { const a = this.avatars.get(id); if (!a) return; a.bubble?.destroy(); const b = a.bubble = this.label(a.c, text, 0, -44, '#73eff7'); setTimeout(() => { if (!b.destroyed) b.destroy(); if (a.bubble === b) a.bubble = null; }, 4000); }
+  // Cats: the server sends [id, x, y, dir, pose, step ms, coat, name] whenever one changes. pose: 0 stand, 1 sit, 2 sleep, 3 happy.
+  catSet(coat) {
+    return this.catSets[coat] ||= (() => { const c = S.catSprite(coat), t = rows => tex(pixCanvas(rows, 1, TS, c.pal));
+      return { front: t(c.front), back: t(c.back), side: t(c.side), trot: c.trot.map(t), gallop: c.gallop.map(t), sleep: t(c.sleep), happy: t(c.happy) }; })();
+  }
+  setCats(list) {
+    const seen = new Set();
+    for (const [id, x, y, dir, pose, step, coat, name] of list) {
+      seen.add(id); let k = this.cats.get(id);
+      if (!k) { const c = new Container(); c.addChild(new Graphics().ellipse(0, -1, 5, 1.5).fill({ color: 0x1a1c2c, alpha: .25 }));
+        c.spr = new Sprite(); c.spr.anchor.set(.5, 1); c.addChild(c.spr); this.over.addChild(c);
+        k = { c, px: x, py: y, walk: 0, zAt: 0 }; this.cats.set(id, k); }
+      Object.assign(k, { x, y, dir, pose, step: step / 1000, set: this.catSet(coat), name });
+    }
+    for (const [id, k] of this.cats) if (!seen.has(id)) { k.c.destroy({ children: true }); this.cats.delete(id); }
+  }
+  // Floating text (hearts, purr, z) in world coordinates; it rises and fades.
+  float(text, x, y, fill, life = 1.2) {
+    const t = this.label(this.fx, text, x, y, fill); this.floaters.push({ t, age: 0, life });
+  }
+  pet(id) {
+    const k = this.cats.get(id); if (!k) return; const x = k.px * TS + 8, y = k.py * TS + 2;
+    this.float('purr', x, y - 4, '#ffb3c1', 1.6); [-5, 0, 5].forEach((dx, i) => setTimeout(() => this.float('♥', x + dx, y, '#f07f9a', 1.2), i * 180));
+  }
   // A small dust puff kicked up behind a runner's feet; it drifts up and fades.
   puff(x, y, dir) {
     const [dx, dy] = R.DIRS[dir], g = new Graphics().circle(-2, 0, 1.5).circle(2, -1, 1.2).fill({ color: 0xfff0dc, alpha: .75 });
@@ -136,6 +162,22 @@ class View {
     const now = performance.now() / 1000;
     this.puffs = (this.puffs || []).filter(p => { p.t += dt; if (p.t > .3) { p.g.destroy(); return false; }
       p.g.alpha = 1 - p.t / .3; p.g.scale.set(1 + p.t * 3); p.g.y -= dt * 8; return true; });
+    this.floaters = this.floaters.filter(f => { f.age += dt; if (f.age > f.life) { f.t.destroy(); return false; }
+      f.t.y -= dt * 10; f.t.alpha = Math.min(1, 2 * (1 - f.age / f.life)); return true; });
+    // Cats run to their tile at the server's pace: a gallop when fast, a trot when ambling.
+    for (const k of this.cats.values()) {
+      const dx = k.x - k.px, dy = k.y - k.py, dist = Math.hypot(dx, dy), s = k.set, side = k.dir >= 2; let t, bob = 0;
+      if (dist > 0.001) {
+        const step = Math.min(dist, dt / k.step * (dist > 1.1 ? 1.6 : 1)); k.px += dx / dist * step; k.py += dy / dist * step; k.walk += step;
+        const ph = Math.floor(k.walk * (k.step < .2 ? 3 : 2)) % 2;
+        t = side ? (k.step < .2 ? s.gallop[ph] : ph ? s.gallop[0] : s.side) : k.dir === 1 ? (ph ? s.trot[1] : s.back) : (ph ? s.trot[0] : s.front);
+        bob = side && k.step < .2 && ph ? -1 : 0;
+      } else t = k.pose === 1 ? s.front : k.pose === 2 ? s.sleep : k.pose === 3 ? s.happy : side ? s.side : k.dir === 1 ? s.back : s.front;
+      if (k.pose === 2 && dist <= 0.001 && now > k.zAt) { k.zAt = now + 1.6; this.float('z', k.px * TS + 12, k.py * TS + 8, '#a9d0f5', 1.5); }
+      if (k.c.spr.texture !== t) k.c.spr.texture = t;
+      k.c.spr.scale.x = k.dir === 3 && (t === s.side || s.gallop.includes(t)) ? -1 : 1; k.c.spr.y = bob;
+      k.c.position.set(Math.round(k.px * TS + 8), Math.round(k.py * TS + 16)); k.c.zIndex = k.py;
+    }
     // NPCs idle: breathe, blink, and now and then glance around before turning back.
     for (const c of this.npcs) {
       const set = this.charTex[c.npc.char - 1];
@@ -388,6 +430,7 @@ function App() {
         r.onMessage('state', s => v.state(s)); r.onMessage('chat', m => v.say(m.id, m.text));
         r.onMessage('dialog', setDialog); r.onMessage('notice', toast); r.onMessage('flags', setFlags);
         r.onMessage('face', m => v.face(m.x, m.y, m.dir, m.emote));
+        r.onMessage('cats', list => v.setCats(list)); r.onMessage('pet', m => v.pet(m.id));
         r.onMessage('op', op => { R.applyOp(v.d, op); op.type === 'tile' || op.type === 'char' ? v.load(v.d) : v.draw(); redraw(n => n + 1); });
         r.onLeave(code => { if (!dead && code !== 1000) toast('Disconnected from this world.'); });
       } catch (e) { toast('Could not enter: ' + (e.message || 'refused')); if (where.plotId !== 'hub') setWhere({ plotId: 'hub', mode: 'live' }); }

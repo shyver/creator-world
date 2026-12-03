@@ -1,6 +1,7 @@
 const path = require('path'), http = require('http'), crypto = require('crypto'), express = require('express');
 const { Server, Room } = require('@colyseus/core');
 const { WebSocketTransport } = require('@colyseus/ws-transport');
+const { makeCats, tickCats, petCat, catView } = require('./cats');
 const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, KEEP } = require('./store');
 
 const PORT = +process.env.PORT || 2567, ADMIN_KEY = process.env.ADMIN_KEY || '';
@@ -26,6 +27,7 @@ class PlotRoom extends Room {
     // Live rooms keep the version they opened with, so publishing never disturbs visitors.
     this.snapshot = plotId === 'hub' ? HUB : this.mode === 'live' ? published(db.plots[plotId]) : null;
     if (this.mode === 'live' && !this.snapshot) throw new Error('Not published');
+    this.cats = plotId === 'hub' ? makeCats(HUB) : null; // the hub has cats
     this.setMetadata({ plotId, mode: this.mode });
     // Intent only: the held direction (one axis). The tick turns and steps on the grid.
     this.onMessage('input', (c, m) => { const p = this.players.get(c.sessionId); if (!p) return;
@@ -70,6 +72,7 @@ class PlotRoom extends Room {
       title: plot?.title || 'Spawn Hub', owner: plot?.ownerName || 'Developers',
       data: this.mode === 'draft' ? d : publicView(d), x: p.x, y: p.y });
     client.send('skins', [...this.players].filter(([, q]) => q.skin).map(([id, q]) => [id, q.skin]));
+    if (this.cats) client.send('cats', catView(this.cats));
   }
   onLeave(c) { this.players.delete(c.sessionId); }
   onDispose() { live.delete(this); }
@@ -85,12 +88,18 @@ class PlotRoom extends Room {
       p.x += dx; p.y += dy; p.busy = Math.max(p.busy, -R.STEP) + R.STEP; p.walking = true;
     }
     this.broadcast('state', [...this.players].map(([id, p]) => [id, p.name, p.x, p.y, p.dir, p.av]));
+    if (this.cats && tickCats(this.cats, d, [...this.players.values()], dt, Date.now() / 1000)) this.broadcast('cats', catView(this.cats));
   }
   near(p, n) { return Math.abs(p.x - n.x) + Math.abs(p.y - n.y) === 1; }
   grant(c, p, f) { if (f && !p.flags.has(f)) { p.flags.add(f); c.send('flags', [...p.flags]); c.send('notice', 'You got: ' + f); } }
   talk(c) {
     const p = this.players.get(c.sessionId); if (!p) return;
-    const [dx, dy] = R.DIRS[p.dir], n = this.data().npcs.find(n => n.x === p.x + dx && n.y === p.y + dy); if (!n) return;
+    const [dx, dy] = R.DIRS[p.dir], n = this.data().npcs.find(n => n.x === p.x + dx && n.y === p.y + dy);
+    if (!n) { // no NPC in front: maybe a cat to pet
+      const cat = this.cats?.find(k => k.x === p.x + dx && k.y === p.y + dy);
+      if (cat && petCat(cat, OPPOSITE[p.dir], Date.now() / 1000)) { this.broadcast('pet', { id: cat.id, by: c.sessionId }); this.broadcast('cats', catView(this.cats)); }
+      return;
+    }
     this.broadcast('face', { x: n.x, y: n.y, dir: OPPOSITE[p.dir], ...(n.emote && { emote: n.emote }) }); // everyone sees the NPC turn (and dance)
     if (n.requires && !p.flags.has(n.requires)) return c.send('dialog', { name: n.name, text: n.lockedText || '...', choices: [] });
     p.talking = n; this.grant(c, p, n.gives);

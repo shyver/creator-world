@@ -6,6 +6,8 @@ const CH = 32, MAX_CHARS = 16, FRAMES = 12;
 // Grid movement: characters run one tile per STEP seconds (about 6.7 tiles/s); pressing a new direction while standing
 // turns first (TURN seconds).
 const DIRS = [[0, 1], [0, -1], [-1, 0], [1, 0]], STEP = 0.15, TURN = 0.1;
+// Hub cats: how many roam, their step times (seconds per tile) and how long a petted cat stays happy.
+const CATS = { count: 14, amble: 0.3, run: 0.12, happy: 2.5, petCooldown: 1.5, home: 14 };
 // Map layers, bottom to top. 'above' is drawn over characters (treetops, roofs) and never blocks movement.
 const LAYERS = ['ground', 'objects', 'above'];
 // Master palette. 0 is transparent; 1-15 are Sweetie 16 (by GrafxKid, free to use); 16-47 are our warm additions
@@ -113,4 +115,4 @@ const NAME_B = ['Possum', 'Toad', 'Noodle', 'Bean', 'Raccoon', 'Gremlin', 'Pickl
 function guestName(r = Math.random) { // re-roll instead of cutting a word off (SuspiciousCryptid is 17)
   for (;;) { const n = NAME_A[Math.floor(r() * NAME_A.length)] + NAME_B[Math.floor(r() * NAME_B.length)]; if (n.length <= 16) return n; }
 }
-module.exports = { guestName, EMOTES, SIZE, TS, CH, LAYERS, SLOTS, IDENTITY, SCHEMA, MAX_TILES, MAX_NPCS, MAX_CHARS, DIRS, STEP, TURN, PALETTE, str, cleanTile, cleanChar, applyOp, blocked, readiness, blankPlot, upgrade };
+module.exports = { guestName, EMOTES, CATS, SIZE, TS, CH, LAYERS, SLOTS, IDENTITY, SCHEMA, MAX_TILES, MAX_NPCS, MAX_CHARS, DIRS, STEP, TURN, PALETTE, str, cleanTile, cleanChar, applyOp, blocked, readiness, blankPlot, upgrade };

@@ -207,7 +207,7 @@ const PRESETS = [
   build('Pip', { hair: 'spiky', top: 'tee', acc: ['headband'] }, [1, 19, 18, 16, 46, 15, 10, 9, 46, 3, 3, 25, 13, 26, 46]),
   build('Clover', { hair: 'bob', top: 'dress', acc: ['scarf'] }, [1, 22, 21, 16, 29, 30, 23, 47, 36, 17, 36, 35, 13, 27, 46]),
   // Fox-folk: 'skin' is the fur, 'hair' the tail, 'white' the muzzle and tail tip.
-  build('Ember', { hair: 'none', top: 'tee', acc: ['ears', 'muzzle', 'scarf', 'tail'] }, [1, 31, 30, 16, 31, 24, 37, 36, 18, 16, 27, 26, 24, 28, 46]),
+  build('Ember', { hair: 'none', top: 'tee', acc: ['ears', 'muzzle', 'scarf', 'tail'] }, [1, 31, 30, 16, 31, 23, 37, 36, 18, 16, 27, 26, 23, 28, 46]),
 ];
 // Art from letters plus a legend {letter: master palette index}: returns { pal, rows } with rows as slot hex. '.' is transparent.
 function fromLegend(rows, legend) {
@@ -224,5 +224,36 @@ function signpost() {
     { o: 1, W: 20, w: 19, d: 17, p: 18 });
   return { name: 'Signpost', pal, frames: Array(12).fill(rows) };
 }
+// Cats (16x16, original art). Roles: o outline, f fur, F stripes/shade, w white, p pink, e eyes.
+// Poses: front (sitting, facing the viewer), back, side (left; right is mirrored) with a two-frame gallop, sleep, happy.
+const fc = mid => '...o' + mid + 'o...', fb = mid => '..o' + mid + 'o..';
+const CAT_ART = {
+  front: T([...Array(3).fill('................'), '...o........o...', '...oo......oo...', '...opo....opo...', fc('fpoooopf'), fc('ffFffFff'),
+    fc('feofFoef'), fc('fwwppwwf'), '....owwwwwwo....', fc('ffwwwwff'), fb('fffwwwwfff'), fb('fFfwwwwfFf'), fb('fffwwwwfff'), '..owwoooooowwo..']),
+  back: T([...Array(3).fill('................'), '...o........o...', '...oo......oo...', '...ofo....ofo...', fc('ffooooff'), fc('ffFffFff'),
+    fc('fFffffFf'), fc('ffFFFFff'), '....offffffo....', fc('ffffffff'), fb('fffFFFFfff'), fb('ffFffffFff'), fb('ffffffffff'), '..oooooooooooo..']),
+  side: T([...Array(4).fill('................'), '............oo..', '.o..o......ofFo.', '.opfo......ofo..', 'offffo.....ofo..',
+    'ofeofo.....ofo..', 'offfffoooooofo..', 'pwwfffFfFfFfffo.', '.owwffffffffffo.', '..owfffffffffffo', '..owwfffffffwwo.', '..owo.owo..owo..', '..ooo.ooo..ooo..']),
+  sleep: T([...Array(8).fill('................'), '..o.o...........', '..ofooooooo.....', '.offfffFfFfoo...', '.oFoofffffffFo..',
+    '.owwffffFfFfffo.', '.owwfffffffffffo', '..offffffffFFFfo', '...oooooooooooo.']),
+};
+CAT_ART.happy = CAT_ART.front.map((r, y) => y === 8 ? fc('foofFoof') : y === 9 ? fc('pwwppwwp') : r); // eyes closed, cheeks pink
+CAT_ART.gallop = [ // stretched (legs reaching out), then bunched (legs gathered, body up a pixel)
+  [...CAT_ART.side.slice(0, 14), '.owo........owo.', 'oo............oo'],
+  [...CAT_ART.side.slice(1, 14), '.....owoowo.....', '.....oo..oo.....', '................'],
+];
+CAT_ART.trot = [CAT_ART.front.map((r, y) => y === 15 ? '..owwo....owwo..' : r), CAT_ART.back.map((r, y) => y === 15 ? '..ooo......ooo..' : r)];
+// Coats: master palette indices for f, F, w, p, e (outline is always 1).
+const CAT_COATS = {
+  tabby: [31, 30, 23, 28, 37], tuxedo: [46, 1, 13, 28, 6], white: [13, 15, 23, 28, 12], grey: [15, 16, 13, 28, 6],
+  cream: [23, 31, 13, 28, 37], siamese: [23, 18, 23, 28, 12], brown: [19, 17, 21, 28, 37], socks: [46, 1, 13, 27, 7],
+};
+// Each pose as slot-hex rows plus the coat's palette, ready for the client to draw.
+function catSprite(coat) {
+  const [f, F, w, p, e] = CAT_COATS[coat] || CAT_COATS.tabby, legend = { o: 1, f, F, w, p, e };
+  const art = rows => fromLegend(T(rows), legend).rows;
+  return { pal: fromLegend(['................'], legend).pal, front: art(CAT_ART.front), back: art(CAT_ART.back), side: art(CAT_ART.side),
+    gallop: CAT_ART.gallop.map(art), trot: CAT_ART.trot.map(art), sleep: art(CAT_ART.sleep), happy: art(CAT_ART.happy) };
+}
 const starterChars = () => [...PRESETS.slice(0, 4), signpost(), PRESETS.find(p => p.name === 'Ember')].map(c => JSON.parse(JSON.stringify(c)));
-module.exports = { PRESETS, ROLE_NAMES, LAYOUT, starterChars, compose, fromLegend, signpost };
+module.exports = { PRESETS, ROLE_NAMES, LAYOUT, CAT_COATS, catSprite, starterChars, compose, fromLegend, signpost };

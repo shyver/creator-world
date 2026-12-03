@@ -18,7 +18,8 @@ Windows PowerShell: `$env:ADMIN_KEY="pick-a-long-secret"; npm start`
 Hub, one free plot per browser identity, tile-by-tile running with facing (talk to the NPC you face), with a run cycle and dust puffs,
 a cozy original town hub (houses, plaza and fountain, pond, flowers, lamps, signposts) and 30 starter tiles,
 16x32 animated characters with swinging arms that breathe and blink while idle (9 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),
-NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), pixel framed-box UI,
+NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), 14 server-simulated hub cats
+that roam, nap and get the zoomies and can be petted (face one and press A), pixel framed-box UI,
 a first-run screen to pick a character or draw your own, a character editor with recolourable colour slots,
 a 48-colour palette, a handheld-style camera (about 16x12 tiles, crisp pixels),
 pixel editor (JSON import/export), three map layers (ground, objects, and an above layer drawn over players),
