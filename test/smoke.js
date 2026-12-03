@@ -1,0 +1,127 @@
+const { spawn } = require('child_process'), assert = require('assert'), os = require('os'), fs = require('fs'), path = require('path'), crypto = require('crypto');
+const { Client } = require('colyseus.js');
+const { PRESETS } = require('../shared/sprites');
+const PORT = 2999, URL = 'http://localhost:' + PORT, dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cw-'));
+const sha = s => crypto.createHash('sha256').update(s).digest('hex');
+
+// A save from before character sprites: the NPC still uses a 16x16 tile and the plot has no chars.
+const legacy = 'l'.repeat(32);
+fs.writeFileSync(path.join(dir, 'world.json'), JSON.stringify({ reports: [], plots: { old1: { id: 'old1', owner: sha(legacy), ownerName: 'Old', title: 'Old',
+  builders: [], invite: 'inv', pending: null, versions: [], likes: [], hidden: false,
+  draft: { tiles: [{ name: 'old', solid: false, gate: '', pixels: Array(16).fill('1'.repeat(16)) }], ground: Array(4096).fill(0), objects: Array(4096).fill(0), spawn: { x: 32, y: 32 },
+    npcs: [{ x: 1, y: 1, tile: 5, name: 'N', text: 't', requires: '', lockedText: '', gives: '', choices: [] }] } } } }));
+
+// The server prints other lines first (the world.json import), so wait for the listening line.
+const start = () => { const s = spawn('node', ['server/index.js'], { env: { ...process.env, PORT, DATA_DIR: dir, ADMIN_KEY: 'k' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  s.ready = new Promise(r => s.stdout.on('data', d => /Creator World on/.test(d) && r())); return s; };
+let srv = start();
+const sleep = ms => new Promise(r => setTimeout(r, ms)), owner = 'o'.repeat(32), other = 'x'.repeat(32);
+const api = async (u, body, h = {}) => { const r = await fetch(URL + '/api/' + u, { method: body ? 'POST' : 'GET', headers: { 'content-type': 'application/json', ...h }, body: body && JSON.stringify(body) }); return [r.status, await r.json()]; };
+async function join(o) { const r = await new Client('ws://localhost:' + PORT).joinOrCreate('plot', o); const log = {};
+  for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'flags', 'chat', 'face', 'skin', 'skins']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
+const me = (log, name) => log.state.at(-1).find(e => e[1] === name); // [id, name, x, y, dir, avatar]
+const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep(ms); r.send('input', { dx: 0, dy: 0 }); await sleep(300); };
+
+(async () => {
+  // The hub town is valid data: every tile and character passes validation, spawn is free, NPCs stand on open ground.
+  const R = require('../shared/rules'), hub = require('../server/seed').hubPlot();
+  assert.ok(hub.tiles.every(R.cleanTile) && hub.chars.every(R.cleanChar));
+  assert.ok(!R.blocked(hub, hub.spawn.x, hub.spawn.y, new Set()), 'hub spawn is walkable');
+  for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');
+  // The Guide is Ember, the fox-folk preset; new plots get Ember too. Default names are silly words, never 'Guest'.
+  assert.equal(hub.chars[hub.npcs.find(n => n.name === 'Guide').char - 1].name, 'Ember');
+  assert.ok(require('../server/seed').newPlot().chars.some(c => c.name === 'Ember'));
+  assert.equal(hub.npcs.find(n => n.name === 'Guide').emote, 'scuba', 'the Guide does the scuba dance');
+  const ed = R.blankPlot(); R.applyOp(ed, { type: 'npc', npc: { x: 1, y: 1, emote: 'explode' } }); assert.equal(ed.npcs[0].emote, '', 'unknown emotes are dropped');
+  for (let i = 0; i < 500; i++) assert.match(R.guestName(), /^[A-Z][a-z]+[A-Z][a-z]+$/); // whole words, never cut
+  assert.equal(R.guestName(() => 0), 'SoggyPossum'); const rolls = [.81, .62, 0, 0]; assert.equal(R.guestName(() => rolls.shift()), 'SoggyPossum', 'SuspiciousCryptid is too long: re-rolled');
+  await srv.ready;
+
+  // Old saves are upgraded on load.
+  const old = await join({ plotId: 'old1', mode: 'draft', v: 0, token: legacy });
+  const od = old.log.init[0].data;
+  assert.ok(od.chars.length > 0, 'legacy plot gets starter characters');
+  assert.equal(od.npcs[0].char, 1); assert.equal(od.npcs[0].tile, undefined); assert.equal(od.above.length, 4096, 'legacy plot gets an above layer');
+  assert.deepEqual(od.tiles[0].pal, [...Array(15).keys()].map(i => i + 1), 'legacy tile keeps its colours'); assert.equal(od.schema, 3);
+  old.r.leave();
+
+  const [, { id }] = await api('claim', { title: 'T', name: 'Ann' }, { 'x-token': owner });
+  await assert.rejects(join({ plotId: id, mode: 'draft', v: 0, token: other }));
+  await assert.rejects(join({ plotId: id, mode: 'live', v: 0, token: other }));
+  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 400);
+  const a = await join({ plotId: id, mode: 'draft', v: 0, token: owner, name: 'Ann' });
+  const nChars = a.log.init[0].data.chars.length;
+  a.r.send('op', { type: 'paint', layer: 'ground', id: 1, cells: [...Array(4096).keys()] });
+  a.r.send('op', { type: 'npc', npc: { x: 33, y: 32, char: 2, name: 'K', text: 'take', gives: 'key', choices: [], emote: 'scuba' } });
+  // A solid wall tile painted on the above layer, west of spawn: drawn over players, never blocks them.
+  const roof = [25, 26, 27, 28, 29, 30, 31].map(x => 32 * 64 + x);
+  a.r.send('op', { type: 'paint', layer: 'above', id: 3, cells: roof });
+  a.r.send('op', { type: 'paint', layer: 'sky', id: 1, cells: [0] });
+  a.r.send('op', { type: 'tile', id: 1, tile: { pixels: ['bad'] } });
+  a.r.send('op', { type: 'tile', id: 1, tile: { pixels: Array(16).fill('1'.repeat(16)), pal: [0] } }); // bad colour slots
+  a.r.send('op', { type: 'char', id: nChars + 1, char: PRESETS[5] });
+  a.r.send('op', { type: 'char', id: 1, char: { frames: [] } });
+  a.r.send('op', { type: 'char', id: nChars + 3, char: PRESETS[0] }); // leaves a gap: rejected
+  await sleep(300); assert.equal(a.log.op.length, 4); assert.equal(a.log.notice.length, 5);
+  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 200);
+  assert.equal((await api(`admin/${id}/approve`, {}))[0], 403);
+  assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
+
+  const v = await join({ plotId: id, mode: 'live', v: 1, token: other, name: 'Bob', avatar: 3 });
+  const init = v.log.init[0].data;
+  assert.equal(init.npcs[0].text, undefined, 'logic must stay on server');
+  assert.equal(init.npcs[0].char, 2); assert.equal(init.chars.length, nChars + 1); assert.equal(init.above[roof[0]], 3);
+  assert.deepEqual(me(v.log, 'Bob').slice(2), [32, 32, 0, 3], 'spawns on its tile, facing down, with its avatar');
+  v.r.send('op', { type: 'paint', layer: 'ground', id: 0, cells: [0] });
+
+  // Talking works only with the NPC you face. The NPC is east of the spawn.
+  v.r.send('talk'); await sleep(200); assert.ok(!v.log.dialog, 'facing away: no dialog');
+  await hold(v.r, 1, 0, 200); // press right: turns, then bumps into the NPC
+  assert.deepEqual(me(v.log, 'Bob').slice(2, 5), [32, 32, 3], 'turned right without moving');
+  v.r.send('talk'); v.r.send('chat', 'hi'); await sleep(300);
+  assert.equal(v.log.dialog[0].text, 'take'); assert.deepEqual(v.log.flags[0], ['key']); assert.equal(v.log.chat[0].text, 'hi'); assert.ok(!v.log.op);
+  assert.deepEqual(v.log.face[0], { x: 33, y: 32, dir: 2, emote: 'scuba' }, 'NPC turns to face the player and plays its emote');
+
+  // Grid movement at a server-controlled pace (4 tiles/s after a short turn).
+  await hold(v.r, -999, 0, 1000);
+  const [, , x, y, d] = me(v.log, 'Bob'), moved = 32 - x;
+  assert.ok(Number.isInteger(x) && y === 32 && d === 2, 'whole tiles, facing left (walked under the above-layer wall)');
+  assert.ok(moved >= 3 && moved <= 5, 'speed is server controlled: ' + moved);
+  // A quick tap on a new direction only turns.
+  v.r.send('input', { dx: 0, dy: -1 }); await sleep(60); v.r.send('input', { dx: 0, dy: 0 }); await sleep(300);
+  assert.deepEqual(me(v.log, 'Bob').slice(2, 5), [x, 32, 1], 'tap turns in place');
+  // Custom characters: validated, shown to everyone in the room, sent to late joiners, cleared by picking a preset.
+  v.r.send('skin', { frames: [] }); await sleep(200); assert.ok(v.log.notice.some(n => /rejected/.test(n)));
+  const mine = { ...PRESETS[7], name: 'Bobby' }; v.r.send('skin', mine); await sleep(200);
+  assert.equal(v.log.skin.at(-1).char.name, 'Bobby');
+  const cat = await join({ plotId: id, mode: 'live', v: 1, token: 'c'.repeat(32), name: 'Cat' });
+  assert.equal(cat.log.skins[0][0][1].name, 'Bobby', 'late joiners receive existing custom characters');
+  v.r.send('look', 5); await sleep(200); assert.equal(me(v.log, 'Bob')[5], 5); assert.equal(cat.log.skin.at(-1).char, null);
+
+  // Storage: world.json was imported into SQLite once and kept as a backup, and everything survives a restart.
+  assert.ok(fs.existsSync(path.join(dir, 'world.db')), 'SQLite database created');
+  assert.ok(fs.existsSync(path.join(dir, 'world.json.migrated')) && !fs.existsSync(path.join(dir, 'world.json')), 'old JSON kept as a backup');
+  assert.equal((await api(`plots/${id}/report`, { reason: 'looks odd' }))[0], 200);
+  assert.equal((await api(`plots/${id}/like`, {}, { 'x-token': other }))[0], 200);
+  assert.equal((await api(`plots/${id}/submit`, {}, { 'x-token': owner }))[0], 200);
+  assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
+  assert.equal((await api('worlds'))[1].find(w => w.id === id).version, 2, 'versions are numbered');
+  for (const c of [a, v, cat]) c.r.leave();
+  await sleep(1500); srv.kill(); await new Promise(r => srv.once('exit', r)); // writes are batched for 1s
+  srv = start(); await srv.ready;
+  const w = (await api('worlds'))[1].find(w => w.id === id);
+  assert.deepEqual([w.version, w.likes, w.title], [2, 1, 'T'], 'published versions and likes survive a restart');
+  assert.equal((await api('mine', undefined, { 'x-token': owner }))[1][0].status, 'live');
+  assert.equal((await api('admin/queue', undefined, { 'x-admin': 'k' }))[1].reports[0].reason, 'looks odd', 'reports survive');
+  const back = await join({ plotId: id, mode: 'draft', v: 0, token: owner, name: 'Ann' }), bd = back.log.init[0].data;
+  assert.equal(bd.ground[4095], 1); assert.equal(bd.above[roof[0]], 3); assert.equal(bd.npcs[0].emote, 'scuba', 'drafts survive');
+  const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0, token: legacy }); assert.equal(old2.log.init[0].data.schema, 3, 'imported plots survive');
+  const live2 = await join({ plotId: id, mode: 'live', v: 2, token: other, name: 'Bob' }); assert.equal(live2.log.init[0].data.npcs[0].char, 2);
+  for (const c of [back, old2, live2]) c.r.leave();
+  // Published versions cannot be changed or deleted, even directly in the database.
+  const sql = new (require('better-sqlite3'))(path.join(dir, 'world.db'));
+  assert.equal(sql.prepare('SELECT COUNT(*) c FROM versions').get().c, 2);
+  assert.throws(() => sql.prepare("UPDATE versions SET data = '{}'").run(), /immutable/);
+  assert.throws(() => sql.prepare('DELETE FROM versions').run(), /immutable/); sql.close();
+  console.log('ALL TESTS PASSED');
+})().then(() => 0, e => (console.error(e), 1)).then(c => { srv.kill(); process.exit(c); });

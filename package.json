@@ -1,0 +1,28 @@
+{
+  "name": "creator-world",
+  "version": "1.0.0",
+  "description": "",
+  "main": "server/index.js",
+  "scripts": {
+    "build": "esbuild client/main.jsx --bundle --minify --jsx=transform --outfile=public/app.js",
+    "start": "node server/index.js",
+    "dev": "npm run build && npm start",
+    "test": "node test/smoke.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@colyseus/core": "^0.15.57",
+    "@colyseus/schema": "^2.0.37",
+    "@colyseus/ws-transport": "^0.15.3",
+    "better-sqlite3": "^11.10.0",
+    "colyseus": "^0.15.57",
+    "colyseus.js": "^0.15.28",
+    "esbuild": "^0.28.2",
+    "express": "^4.22.3",
+    "pixi.js": "^8.23.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  }
+}

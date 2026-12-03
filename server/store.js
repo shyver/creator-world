@@ -1,0 +1,72 @@
+// Storage: SQLite (better-sqlite3, WAL) in DATA_DIR/world.db. The server works on the in-memory `db` object and calls
+// save(plotId) after a change; flush() writes the changed plots, new versions and new reports in one transaction.
+// Published versions are insert-only (a trigger refuses UPDATE/DELETE). The memory copy keeps the last 5 per plot.
+const fs = require('fs'), path = require('path'), Database = require('better-sqlite3'), { upgrade } = require('../shared/rules');
+const DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data'), FILE = path.join(DIR, 'world.db'), JSONFILE = path.join(DIR, 'world.json');
+const KEEP = 5; // versions held in memory per plot (all stay in the database)
+fs.mkdirSync(DIR, { recursive: true });
+const sql = new Database(FILE);
+sql.pragma('journal_mode = WAL'); sql.pragma('synchronous = NORMAL'); sql.pragma('foreign_keys = ON');
+sql.exec(`
+  CREATE TABLE IF NOT EXISTS plots (id TEXT PRIMARY KEY, owner TEXT NOT NULL, meta TEXT NOT NULL, draft TEXT NOT NULL, pending TEXT);
+  CREATE TABLE IF NOT EXISTS versions (plot TEXT NOT NULL REFERENCES plots(id), n INTEGER NOT NULL, at INTEGER NOT NULL, data TEXT NOT NULL,
+    PRIMARY KEY (plot, n));
+  CREATE TRIGGER IF NOT EXISTS versions_no_update BEFORE UPDATE ON versions BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
+  CREATE TRIGGER IF NOT EXISTS versions_no_delete BEFORE DELETE ON versions BEGIN SELECT RAISE(ABORT, 'published versions are immutable'); END;
+  CREATE TABLE IF NOT EXISTS reports (id INTEGER PRIMARY KEY, plot TEXT NOT NULL, reason TEXT NOT NULL, at TEXT NOT NULL);
+  -- For real identity (P0, not wired up yet).
+  CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject TEXT NOT NULL, name TEXT NOT NULL,
+    created INTEGER NOT NULL, UNIQUE (provider, subject));
+  CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+`);
+
+const META_SKIP = new Set(['draft', 'pending', 'versions']);
+const meta = p => JSON.stringify(Object.fromEntries(Object.entries(p).filter(([k]) => !META_SKIP.has(k))));
+const q = {
+  plot: sql.prepare('INSERT INTO plots (id, owner, meta, draft, pending) VALUES (@id, @owner, @meta, @draft, @pending) ' +
+    'ON CONFLICT (id) DO UPDATE SET owner = @owner, meta = @meta, draft = @draft, pending = @pending'),
+  version: sql.prepare('INSERT OR IGNORE INTO versions (plot, n, at, data) VALUES (?, ?, ?, ?)'),
+  report: sql.prepare('INSERT INTO reports (plot, reason, at) VALUES (?, ?, ?)'),
+};
+const dirty = new Set(); let savedReports = 0;
+const write = sql.transaction(() => {
+  for (const id of dirty) {
+    const p = db.plots[id]; if (!p) continue;
+    q.plot.run({ id, owner: p.owner, meta: meta(p), draft: JSON.stringify(p.draft), pending: p.pending ? JSON.stringify(p.pending) : null });
+    for (const v of p.versions) q.version.run(id, v.n, v.at, JSON.stringify(v.data));
+  }
+  for (const r of db.reports.slice(savedReports)) q.report.run(r.plot, r.reason, r.at);
+});
+
+// One-time import of the old JSON file. It is renamed, not deleted, so it stays as a backup.
+function importJson() {
+  if (!fs.existsSync(JSONFILE) || sql.prepare('SELECT COUNT(*) c FROM plots').get().c) return;
+  const old = JSON.parse(fs.readFileSync(JSONFILE));
+  for (const p of Object.values(old.plots || {})) { p.versions = (p.versions || []).map((v, i) => ({ n: v.n || i + 1, ...v })); db.plots[p.id] = p; dirty.add(p.id); }
+  db.reports.push(...(old.reports || []));
+  write(); dirty.clear(); savedReports = db.reports.length;
+  fs.renameSync(JSONFILE, JSONFILE + '.migrated');
+  console.log(`Imported ${Object.keys(db.plots).length} plots from world.json into world.db (old file kept as world.json.migrated)`);
+}
+
+const db = { plots: {}, reports: [] };
+importJson();
+if (!Object.keys(db.plots).length) {
+  const versions = sql.prepare('SELECT n, at, data FROM versions WHERE plot = ? ORDER BY n DESC LIMIT ?');
+  for (const r of sql.prepare('SELECT * FROM plots').all()) {
+    db.plots[r.id] = { ...JSON.parse(r.meta), draft: JSON.parse(r.draft), pending: r.pending && JSON.parse(r.pending),
+      versions: versions.all(r.id, KEEP).reverse().map(v => ({ n: v.n, at: v.at, data: JSON.parse(v.data) })) };
+  }
+  db.reports = sql.prepare('SELECT plot, reason, at FROM reports ORDER BY id').all(); savedReports = db.reports.length;
+}
+// Bring older saves up to the current plot format (see upgrade in shared/rules.js).
+for (const p of Object.values(db.plots)) { upgrade(p.draft); upgrade(p.pending); p.versions.forEach(v => upgrade(v.data)); }
+
+let timer = null;
+function flush() { clearTimeout(timer); timer = null; if (!sql.open) return; write(); dirty.clear(); savedReports = db.reports.length; }
+// save(id) marks a plot changed; save() alone flushes new reports. Writes are batched for up to a second.
+const save = id => { if (id) dirty.add(id); timer ||= setTimeout(flush, 1000); };
+const close = () => { flush(); sql.close(); };
+const versionCount = id => sql.prepare('SELECT COUNT(*) c FROM versions WHERE plot = ?').get(id).c;
+module.exports = { db, save, flush, close, versionCount, KEEP };

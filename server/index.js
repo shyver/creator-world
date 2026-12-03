@@ -1,0 +1,161 @@
+const path = require('path'), http = require('http'), crypto = require('crypto'), express = require('express');
+const { Server, Room } = require('@colyseus/core');
+const { WebSocketTransport } = require('@colyseus/ws-transport');
+const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, KEEP } = require('./store');
+
+const PORT = +process.env.PORT || 2567, ADMIN_KEY = process.env.ADMIN_KEY || '';
+const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
+const rand = n => crypto.randomBytes(n).toString('hex');
+const clone = o => JSON.parse(JSON.stringify(o));
+const HUB = hubPlot();
+const live = new Set(); // open rooms
+
+const role = (p, token) => !p || !token ? null : p.owner === hash(token) ? 'owner' : p.builders.includes(hash(token)) ? 'builder' : null;
+const published = p => p?.versions.at(-1)?.data;
+// Visitors never receive dialogue or quest logic, only what is needed to draw.
+const publicView = d => ({ tiles: d.tiles, chars: d.chars, ground: d.ground, objects: d.objects, above: d.above, spawn: d.spawn,
+  npcs: d.npcs.map(n => ({ x: n.x, y: n.y, char: n.char, dir: n.dir, name: n.name })) });
+const OPPOSITE = [1, 0, 3, 2];
+const avatar = v => Number.isInteger(v) && v >= 0 && v < PRESETS.length ? v : 0;
+
+class PlotRoom extends Room {
+  onCreate({ plotId, mode }) {
+    this.plotId = plotId; this.mode = mode === 'draft' ? 'draft' : 'live'; this.maxClients = 30;
+    if (plotId !== 'hub' && !db.plots[plotId]) throw new Error('No such plot');
+    this.players = new Map(); live.add(this);
+    // Live rooms keep the version they opened with, so publishing never disturbs visitors.
+    this.snapshot = plotId === 'hub' ? HUB : this.mode === 'live' ? published(db.plots[plotId]) : null;
+    if (this.mode === 'live' && !this.snapshot) throw new Error('Not published');
+    this.setMetadata({ plotId, mode: this.mode });
+    // Intent only: the held direction (one axis). The tick turns and steps on the grid.
+    this.onMessage('input', (c, m) => { const p = this.players.get(c.sessionId); if (!p) return;
+      const dx = Math.sign(+m?.dx || 0), dy = Math.sign(+m?.dy || 0);
+      p.want = dx < 0 ? 2 : dx > 0 ? 3 : dy < 0 ? 1 : dy > 0 ? 0 : -1; });
+    // Appearance: a preset ('look', index) or a character the player drew ('skin', validated like any character).
+    // Custom skins are shown to everyone in the room without review. See moderation in CLAUDE.md.
+    this.onMessage('look', (c, v) => { const p = this.players.get(c.sessionId); if (!p) return; p.av = avatar(v);
+      if (p.skin) { p.skin = null; this.broadcast('skin', { id: c.sessionId, char: null }); } });
+    this.onMessage('skin', (c, ch) => {
+      const p = this.players.get(c.sessionId); if (!p || Date.now() - p.skinAt < 2000) return;
+      const skin = R.cleanChar(ch); if (!skin) return c.send('notice', 'That character was rejected.');
+      p.skinAt = Date.now(); p.skin = skin; this.broadcast('skin', { id: c.sessionId, char: skin });
+    });
+    this.onMessage('chat', (c, m) => { const p = this.players.get(c.sessionId);
+      if (!p || Date.now() - p.chatAt < 1000) return; const text = R.str(m, 120).trim(); if (!text) return;
+      p.chatAt = Date.now(); this.broadcast('chat', { id: c.sessionId, text }); });
+    this.onMessage('talk', c => this.talk(c));
+    this.onMessage('choose', (c, i) => { const p = this.players.get(c.sessionId), n = p?.talking, ch = n?.choices[i];
+      if (!ch || !this.near(p, n)) return; p.talking = null; this.grant(c, p, ch.gives);
+      c.send('dialog', { name: n.name, text: ch.reply, choices: [] }); });
+    this.onMessage('op', (c, op) => {
+      const p = this.players.get(c.sessionId); if (this.mode !== 'draft' || !p) return;
+      const plot = db.plots[this.plotId]; if (!role(plot, p.token)) return;
+      const done = R.applyOp(plot.draft, op);
+      if (done) { save(this.plotId); this.broadcast('op', done); } else c.send('notice', 'That edit was rejected.');
+    });
+    this.setSimulationInterval(dt => this.tick(Math.min(dt, 100) / 1000), 50);
+  }
+  data() { return this.snapshot || db.plots[this.plotId].draft; }
+  onAuth(client, o) {
+    if (o.plotId !== this.plotId || (o.mode === 'draft') !== (this.mode === 'draft')) return false;
+    if (this.mode === 'draft' && !role(db.plots[this.plotId], o.token)) return false;
+    return true;
+  }
+  onJoin(client, o) {
+    const d = this.data(), plot = db.plots[this.plotId];
+    const p = { name: R.str(o.name, 16).trim() || R.guestName(), token: String(o.token || ''), x: d.spawn.x, y: d.spawn.y,
+      dir: 0, want: -1, busy: 0, walking: false, av: avatar(o.avatar), skin: null, skinAt: 0, flags: new Set(), chatAt: 0, talking: null };
+    this.players.set(client.sessionId, p);
+    client.send('init', { id: client.sessionId, mode: this.mode, role: role(plot, p.token),
+      title: plot?.title || 'Spawn Hub', owner: plot?.ownerName || 'Developers',
+      data: this.mode === 'draft' ? d : publicView(d), x: p.x, y: p.y });
+    client.send('skins', [...this.players].filter(([, q]) => q.skin).map(([id, q]) => [id, q.skin]));
+  }
+  onLeave(c) { this.players.delete(c.sessionId); }
+  onDispose() { live.delete(this); }
+  // Grid movement: players stand on whole tiles. A step commits the destination at once; clients animate it over STEP.
+  tick(dt) {
+    const d = this.data();
+    for (const p of this.players.values()) {
+      p.busy -= dt; if (p.busy > 0) continue;
+      if (p.want < 0) { p.busy = 0; p.walking = false; continue; }
+      if (p.want !== p.dir && !p.walking) { p.dir = p.want; p.busy = R.TURN; continue; }
+      p.dir = p.want; const [dx, dy] = R.DIRS[p.dir];
+      if (R.blocked(d, p.x + dx, p.y + dy, p.flags)) { p.busy = 0; p.walking = false; continue; }
+      p.x += dx; p.y += dy; p.busy = Math.max(p.busy, -R.STEP) + R.STEP; p.walking = true;
+    }
+    this.broadcast('state', [...this.players].map(([id, p]) => [id, p.name, p.x, p.y, p.dir, p.av]));
+  }
+  near(p, n) { return Math.abs(p.x - n.x) + Math.abs(p.y - n.y) === 1; }
+  grant(c, p, f) { if (f && !p.flags.has(f)) { p.flags.add(f); c.send('flags', [...p.flags]); c.send('notice', 'You got: ' + f); } }
+  talk(c) {
+    const p = this.players.get(c.sessionId); if (!p) return;
+    const [dx, dy] = R.DIRS[p.dir], n = this.data().npcs.find(n => n.x === p.x + dx && n.y === p.y + dy); if (!n) return;
+    this.broadcast('face', { x: n.x, y: n.y, dir: OPPOSITE[p.dir], ...(n.emote && { emote: n.emote }) }); // everyone sees the NPC turn (and dance)
+    if (n.requires && !p.flags.has(n.requires)) return c.send('dialog', { name: n.name, text: n.lockedText || '...', choices: [] });
+    p.talking = n; this.grant(c, p, n.gives);
+    c.send('dialog', { name: n.name, text: n.text, choices: n.choices.map(x => x.label) });
+  }
+}
+
+const app = express(); app.use(express.json({ limit: '20kb' }));
+app.use(express.static(path.join(__dirname, '..', 'public')));
+const hits = new Map(); setInterval(() => hits.clear(), 60000).unref();
+app.use('/api', (req, res, next) => { const n = (hits.get(req.ip) || 0) + 1; hits.set(req.ip, n); n > 120 ? res.status(429).json({ error: 'Slow down' }) : next(); });
+const token = req => req.get('x-token') || '';
+const admin = (req, res, next) => ADMIN_KEY && req.get('x-admin') === ADMIN_KEY ? next() : res.status(403).json({ error: 'Admin only' });
+const fail = (res, msg, code = 400) => res.status(code).json({ error: msg });
+
+app.get('/api/worlds', (req, res) => res.json(Object.values(db.plots).filter(p => p.versions.length && !p.hidden)
+  .map(p => ({ id: p.id, title: p.title, owner: p.ownerName, likes: p.likes.length, version: p.versions.at(-1).n }))
+  .sort((a, b) => b.likes - a.likes)));
+app.get('/api/mine', (req, res) => res.json(Object.values(db.plots).filter(p => role(p, token(req)))
+  .map(p => ({ id: p.id, title: p.title, role: role(p, token(req)), status: p.pending ? 'in review' : p.hidden ? 'delisted' : p.versions.length ? 'live' : 'draft',
+    invite: role(p, token(req)) === 'owner' ? p.invite : undefined }))));
+app.post('/api/claim', (req, res) => {
+  const t = token(req); if (t.length < 16) return fail(res, 'Missing identity');
+  if (Object.values(db.plots).some(p => p.owner === hash(t))) return fail(res, 'You already own a plot');
+  const id = rand(4);
+  db.plots[id] = { id, owner: hash(t), ownerName: R.str(req.body.name, 16).trim() || R.guestName(), title: R.str(req.body.title, 40).trim() || 'Untitled land',
+    builders: [], invite: rand(8), draft: newPlot(), pending: null, versions: [], likes: [], hidden: false };
+  save(id); res.json({ id });
+});
+app.post('/api/join-team', (req, res) => {
+  const t = token(req), p = Object.values(db.plots).find(p => p.invite === req.body.invite);
+  if (!p || t.length < 16) return fail(res, 'Invalid invite');
+  if (!role(p, t)) { if (p.builders.length >= 5) return fail(res, 'Team is full'); p.builders.push(hash(t)); p.invite = rand(8); save(p.id); }
+  res.json({ id: p.id });
+});
+app.post('/api/plots/:id/submit', (req, res) => {
+  const p = db.plots[req.params.id]; if (role(p, token(req)) !== 'owner') return fail(res, 'Owner only', 403);
+  const problems = R.readiness(p.draft); if (problems.length) return fail(res, problems.join(' '));
+  p.pending = clone(p.draft); save(p.id); res.json({ ok: true });
+});
+app.post('/api/plots/:id/like', (req, res) => {
+  const p = db.plots[req.params.id], t = token(req); if (!p || t.length < 16) return fail(res, 'No such plot');
+  if (!p.likes.includes(hash(t))) { p.likes.push(hash(t)); save(p.id); } res.json({ likes: p.likes.length });
+});
+app.post('/api/plots/:id/report', (req, res) => {
+  if (!db.plots[req.params.id] || db.reports.length >= 1000) return fail(res, 'Cannot report');
+  db.reports.push({ plot: req.params.id, reason: R.str(req.body.reason, 200), at: new Date().toISOString() }); save(); res.json({ ok: true });
+});
+app.get('/api/admin/queue', admin, (req, res) => res.json({ reports: db.reports.slice(-50),
+  pending: Object.values(db.plots).filter(p => p.pending).map(p => ({ id: p.id, title: p.title, owner: p.ownerName, data: p.pending })) }));
+app.post('/api/admin/:id/:action', admin, (req, res) => {
+  const p = db.plots[req.params.id], a = req.params.action; if (!p) return fail(res, 'No such plot');
+  // Versions are numbered for good (the database keeps all of them; memory keeps the last few).
+  if (a === 'approve' && p.pending) { p.versions.push({ n: (p.versions.at(-1)?.n || 0) + 1, data: p.pending, at: Date.now() }); p.versions = p.versions.slice(-KEEP); p.pending = null; p.hidden = false; }
+  else if (a === 'reject') p.pending = null;
+  else if (a === 'delist') { p.hidden = true; for (const r of live) if (r.plotId === p.id && r.mode === 'live') r.disconnect(); }
+  else return fail(res, 'Nothing to do');
+  save(p.id); res.json({ ok: true });
+});
+
+const server = http.createServer(app);
+const game = new Server({ transport: new WebSocketTransport({ server, maxPayload: 64 * 1024 }) });
+class Guarded extends PlotRoom {
+  onAuth(c, o) { if (db.plots[this.plotId]?.hidden && this.mode === 'live') return false; return super.onAuth(c, o); }
+}
+game.define('plot', Guarded).filterBy(['plotId', 'mode', 'v']);
+for (const s of ['SIGINT', 'SIGTERM']) process.once(s, () => { close(); process.exit(0); }); // write pending changes, then stop
+game.listen(PORT).then(() => console.log(`Creator World on http://localhost:${PORT}` + (ADMIN_KEY ? '' : ' (set ADMIN_KEY to enable review)')));

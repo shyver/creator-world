@@ -1,0 +1,50 @@
+# Creator World (MVP)
+
+## Run
+    npm install
+    npm run build
+    ADMIN_KEY=pick-a-long-secret npm start      # open http://localhost:2567
+    npm test
+Windows PowerShell: `$env:ADMIN_KEY="pick-a-long-secret"; npm start`
+
+## Demo loop (use this to pitch)
+1. On first visit, pick a character or draw your own (Look reopens it). My plot > Claim a free plot.
+2. Draw a tile, paint at least 40% of the ground (brush 8).
+3. Add an NPC that gives `key`; put the door tile (objects layer) in a wall. Press Building to switch to Testing.
+4. Submit for review. Press Review, enter ADMIN_KEY, approve.
+5. Open a second browser profile: Look > pick a character, Worlds > visit, chat, face the NPC and talk (E/Space), open the door.
+
+## What is in
+Hub, one free plot per browser identity, tile-by-tile movement with facing (talk to the NPC you face),
+a cozy original town hub (houses, plaza and fountain, pond, flowers, lamps, signposts) and 30 starter tiles,
+16x32 animated characters with swinging arms that breathe and blink while idle (9 original presets including Ember, the fox-folk Guide, with hair styles and accessories), silly default names (GoblinToad, SoggyPossum),
+NPCs that glance around, turn to face you and can play an emote (the fox Guide does the scuba dance), pixel framed-box UI,
+a first-run screen to pick a character or draw your own, a character editor with recolourable colour slots,
+a 48-colour palette, a handheld-style camera (about 16x12 tiles, crisp pixels),
+pixel editor (JSON import/export), three map layers (ground, objects, and an above layer drawn over players),
+framed dialogue box with typewriter text and a choice list, collision, doors,
+NPCs with up to 3 choices and item gates, live co-building, manual review, immutable published versions, likes, reports, delist.
+
+## What is out (on purpose)
+Paid land, auctions, burn events, exploration unlocks, Patreon links, VIP zones, Discord/Google login, hub shards,
+walk-in portals, a spatial world map, touch/iPad controls, owner kick/ban, automated text/image filtering.
+
+## Differences from architecture doc v0.1
+Colyseus uses plain messages (no schema sync); grid movement instead of prediction and interpolation (clients animate each step);
+JSON arrays (stored as JSON in SQLite) instead of binary tiles; plain JS instead of a typed monorepo.
+
+## Known limits: fix before a public launch
+| Limit | Effect | Fix |
+|---|---|---|
+| Identity is a token in the browser | Cleared data = lost plot; one person can claim many plots or likes | Discord/Google login |
+| Full state sent 20 times/s, 30 players per room | Hub splits into rooms with no way to pick a friend's | Delta sync, shard selection |
+| SQLite, single process | Will not reach ~1k concurrent until load tested; a crash can lose about 1 s of edits | Load test |
+| No undo | A wrong big brush stroke is permanent | Undo stack |
+| Weak moderation | Chat and names are unfiltered | Filters, bans, audit trail |
+| Behind a proxy all users share one rate limit | False "Slow down" errors | Configure trusted proxy |
+| No HTTPS or backups | Unsafe to expose as is | Host with TLS, scheduled backups of data/world.db |
+
+## Pitch to creators
+"Draw your own land in the browser, give its characters a story, and invite people in. No download, no code, your name on the gate."
+Test with 5-10 creators. Measure: how many finish and submit a plot, time to first NPC, and how many come back within a week.
+Do not promise land value, auctions or income yet.

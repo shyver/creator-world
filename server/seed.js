@@ -1,0 +1,166 @@
+// Original starter tiles and the Spawn Hub town. All art is ours, generated here from letters and a colour legend.
+const { SIZE, blankPlot } = require('../shared/rules');
+const { PRESETS, starterChars, fromLegend, signpost } = require('../shared/sprites');
+
+// art: 16 strings, or fn(x, y) returning a letter. legend: {letter: master palette index}. '.' is transparent.
+function tile(name, art, legend, solid = false, gate = '') {
+  const rows = typeof art === 'function' ? Array.from({ length: 16 }, (_, y) => Array.from({ length: 16 }, (_, x) => art(x, y)).join('')) : art;
+  const { pal, rows: pixels } = fromLegend(rows, legend);
+  return { name, solid, gate, pal, pixels };
+}
+const GRASS = { g: 37, d: 36, l: 38 };
+const grass = (x, y) => { const h = (x * 31 + y * 17) % 29, k = ((x + 1) * 31 + y * 17) % 29; return h === 0 || k === 0 ? 'd' : h === 7 ? 'l' : 'g'; };
+
+// An original 32x32 tree split into four tiles: canopy top (above layer) and base with trunk (objects, solid).
+function tree(x, y) {
+  const d = Math.hypot(x - 15.5, y - 13), trunk = x >= 12 && x <= 19 && y >= 22;
+  if (trunk && d > 11.5) return x === 12 || x === 19 || y === 31 ? 'o' : (x === 14 || x === 17) && y % 3 === 0 ? 'o' : 'b';
+  if (d > 13.5) return '.';
+  if (d > 12.3) return 'o';
+  if ((x - 11) ** 2 + (y - 7) ** 2 < 18 || (x * 3 + y * 7) % 13 === 0 && y < 16) return 'l';
+  if (y > 17 || (x * 5 + y * 3) % 11 === 0) return 'd';
+  return 'g';
+}
+const TREE = { o: 1, b: 18, l: 38, g: 36, d: 35 };
+const treePart = (name, tx, ty) => tile(name, (x, y) => tree(x + tx * 16, y + ty * 16), TREE, ty === 1);
+
+// Roof shingles; y continues across the two roof rows so the pattern lines up.
+const shingle = y => (x) => { const band = Math.floor(y / 4); return y % 4 === 3 || x % 8 === (band % 2) * 4 ? 'D' : 'R'; };
+const roofTop = (edge) => (x, y) => y === 0 ? 'o' : y === 1 ? 'H' : (edge === 'l' && x === 0) || (edge === 'r' && x === 15) ? 'o' : shingle(y - 2)(x);
+const roofEave = (edge) => (x, y) => (y <= 12 && ((edge === 'l' && x === 0) || (edge === 'r' && x === 15))) ? 'o'
+  : y < 11 ? shingle(y + 14)(x) : y === 11 ? 'H' : y === 12 ? 'o' : 'S';
+const ROOFS = { red: { o: 1, R: 3, D: 25, H: 26, S: 47 }, blue: { o: 1, R: 10, D: 9, H: 42, S: 47 } };
+const roofSet = colour => [
+  tile(`${colour} roof top left (above)`, roofTop('l'), ROOFS[colour]), tile(`${colour} roof top (above)`, roofTop(''), ROOFS[colour]),
+  tile(`${colour} roof top right (above)`, roofTop('r'), ROOFS[colour]),
+  tile(`${colour} roof eave left`, roofEave('l'), ROOFS[colour], true), tile(`${colour} roof eave`, roofEave(''), ROOFS[colour], true),
+  tile(`${colour} roof eave right`, roofEave('r'), ROOFS[colour], true),
+];
+const plaster = (x, y) => x === 0 || x === 15 ? 'W' : y < 2 ? 'S' : y === 14 ? 'B' : y === 15 ? 'o' : (x * 7 + y * 5) % 19 === 0 ? 'S' : 'P';
+const WALL = { o: 1, P: 23, S: 47, W: 19, B: 18, G: 43, g: 13, F: 26, L: 36, D: 18, d: 17, K: 31 };
+const windowArt = (x, y) => {
+  if (x >= 3 && x <= 12 && y >= 3 && y <= 12) {
+    if (x === 3 || x === 12 || y === 3 || y === 12) return 'o';
+    if (x === 4 || x === 11 || y === 4 || y === 11 || x === 7 || y === 7) return 'W';
+    return x - y === 1 || x - y === 2 ? 'g' : 'G';
+  }
+  if (y === 13 && x >= 3 && x <= 12) return x % 2 ? 'F' : 'L'; // flower box
+  return plaster(x, y);
+};
+const doorArt = (x, y) => {
+  if (x >= 4 && x <= 11 && y >= 3) {
+    if (x === 4 || x === 11 || y === 3 || y === 15) return 'o';
+    if (x === 9 && y === 10) return 'K';
+    return x === 6 || x === 9 ? 'd' : 'D';
+  }
+  return plaster(x, y);
+};
+const FENCE = ['................', '................', '......oooo......', '......owlo......', 'ooooooowlooooooo', 'wwwwwwowlowwwwww',
+  'WWWWWWowloWWWWWW', 'ooooooowlooooooo', '......owlo......', '......owlo......', 'ooooooowlooooooo', 'wwwwwwowlowwwwww',
+  'WWWWWWowloWWWWWW', 'ooooooowlooooooo', '......owlo......', '......oooo......'];
+const LAMP_TOP = ['................', '................', '......oooo......', '.....oKKKKo.....', '....oKKKKKKo....', '.....oYyyYo.....',
+  '.....oyYYyo.....', '.....oyYYyo.....', '.....oYyyYo.....', '....oKKKKKKo....', '.....ooKKoo.....', ...Array(5).fill('......oKKo......')];
+const LAMP_POST = [...Array(12).fill('......oKKo......'), '.....oKKKKo.....', '....oKKKKKKo....', '....oooooooo....', '................'];
+const FLOWER_SPOTS = [[3, 4, 'a'], [11, 3, 'b'], [7, 10, 'w'], [13, 12, 'a'], [2, 13, 'b']];
+const flowers = (x, y) => {
+  for (const [fx, fy, c] of FLOWER_SPOTS) { if (x === fx && y === fy) return 'c'; if (Math.abs(x - fx) + Math.abs(y - fy) === 1) return c; }
+  return grass(x, y);
+};
+const bush = (x, y) => {
+  const d = Math.hypot(x - 7.5, y - 8.5);
+  if (d > 7.5) return '.'; if (d > 6.6) return 'o';
+  if ([[5, 9], [10, 7], [8, 12]].some(([a, b]) => a === x && b === y)) return 'r';
+  if ((x - 5) ** 2 + (y - 5) ** 2 < 6) return 'l';
+  return y > 11 || (x * 5 + y * 3) % 7 === 0 ? 'd' : 'g';
+};
+const cobble = (x, y) => { const ox = (Math.floor(y / 4) % 2) * 2; return y % 4 === 3 || (x + ox) % 4 === 3 ? 'm' : (x + ox) % 4 === 0 && y % 4 === 0 ? 'h' : 's'; };
+
+// Tile ids are positions in this list (1-based) and stay stable: 1-10 existed before the town tiles were added.
+const T = { GRASS: 1, PATH: 2, WALL: 3, WATER: 4, BUSH: 5, GATE: 6, TREE: 7, FLOWERS: 11, PLAZA: 12, FENCE: 13, LAMP_TOP: 14, LAMP: 15,
+  HOUSE_WALL: 16, WINDOW: 17, DOOR: 18, ROOF: { red: 19, blue: 25 } };
+const starterTiles = () => [
+  tile('grass', grass, GRASS),
+  tile('path', (x, y) => { const h = (x * 5 + y * 11) % 17; return h === 0 ? 's' : h === 9 ? 'l' : 'p'; }, { p: 21, s: 20, l: 23 }),
+  tile('stone wall', (x, y) => y % 5 === 4 || (x + (Math.floor(y / 5) % 2) * 4) % 8 === 7 ? 'm' : y % 5 === 0 && x % 3 === 0 ? 'h' : 's', { s: 47, m: 15, h: 13 }, true),
+  tile('water', (x, y) => (x + y * 3) % 13 < 2 ? 'l' : (x * 3 + y) % 17 === 0 ? 'd' : 'w', { w: 42, l: 43, d: 41 }, true),
+  tile('bush', bush, { o: 1, g: 36, d: 35, l: 38, r: 26 }, true),
+  tile('locked gate (needs key)', (x, y) => x < 2 || x > 13 || y < 2 ? 'o' : x === 11 && y === 9 ? 'k' : x % 4 === 0 ? 'd' : 'D', { o: 1, D: 19, d: 17, k: 32 }, false, 'key'),
+  treePart('treetop left (above)', 0, 0), treePart('treetop right (above)', 1, 0),
+  treePart('tree base left', 0, 1), treePart('tree base right', 1, 1),
+  tile('flowers', flowers, { ...GRASS, a: 26, b: 32, w: 13, c: 31 }),
+  tile('plaza stones', cobble, { s: 47, m: 14, h: 13 }),
+  tile('fence', FENCE, { o: 1, w: 20, W: 19, l: 21 }, true),
+  tile('lamp top (above)', LAMP_TOP, { o: 1, K: 46, y: 33, Y: 32 }),
+  tile('lamp post', LAMP_POST, { o: 1, K: 46 }, true),
+  tile('house wall', plaster, WALL, true), tile('house window', windowArt, WALL, true), tile('house door', doorArt, WALL, true),
+  ...roofSet('red'), ...roofSet('blue'),
+];
+
+const at = (x, y) => y * SIZE + x;
+// Plants a tree whose base occupies (x, y) and (x + 1, y).
+function plant(d, x, y) {
+  if (y > 0) { d.above[at(x, y - 1)] = T.TREE; d.above[at(x + 1, y - 1)] = T.TREE + 1; }
+  d.objects[at(x, y)] = T.TREE + 2; d.objects[at(x + 1, y)] = T.TREE + 3;
+}
+// A house w tiles wide: roof top (above layer, walk behind it), eave and two wall rows (solid). Returns the door x.
+function house(d, x0, y0, w, colour) {
+  const r = T.ROOF[colour], door = x0 + Math.floor(w / 2);
+  for (let i = 0; i < w; i++) {
+    const x = x0 + i, edge = i === 0 ? 0 : i === w - 1 ? 2 : 1;
+    d.above[at(x, y0)] = r + edge; d.objects[at(x, y0 + 1)] = r + 3 + edge;
+    d.objects[at(x, y0 + 2)] = i === 1 || i === w - 2 ? T.WINDOW : T.HOUSE_WALL;
+    d.objects[at(x, y0 + 3)] = x === door ? T.DOOR : i === 1 || i === w - 2 ? T.WINDOW : T.HOUSE_WALL;
+  }
+  return door;
+}
+const npc = (x, y, char, name, text, choices = [], dir = 0) => ({ x, y, char, dir, name, text, requires: '', lockedText: '', gives: '', emote: '',
+  choices: choices.map(([label, reply]) => ({ label, reply, gives: '' })) });
+
+function hubPlot() {
+  const d = blankPlot(); d.tiles = starterTiles();
+  d.chars = [...PRESETS, signpost()].map(c => JSON.parse(JSON.stringify(c)));
+  const SIGN = d.chars.length, C = n => PRESETS.findIndex(p => p.name === n) + 1;
+  const set = (layer, x, y, id) => { d[layer][at(x, y)] = id; };
+  for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const r = Math.hypot(x - 32, y - 32);
+    let g = T.GRASS;
+    if (Math.abs(x - 32) <= 1 || Math.abs(y - 32) <= 1) g = T.PATH;
+    if (r < 6.5) g = T.PLAZA; else if (r < 8.5 && g === T.GRASS) g = T.FLOWERS;
+    if (r <= 1.5) g = T.WATER; // fountain pool
+    if (Math.hypot(x - 51, y - 26) < 3.3) g = T.WATER; // pond
+    set('ground', x, y, g);
+  }
+  // Forest border: the world edge is a wall of trees.
+  for (let x = 0; x < SIZE - 1; x += 2) { plant(d, x, 1); plant(d, x, SIZE - 1); }
+  for (let y = 3; y < SIZE - 1; y += 2) { plant(d, 0, y); plant(d, SIZE - 2, y); }
+  // Four houses with front yards: a flower bed, a fence and a path to the main road.
+  for (const [x0, y0, colour, faces] of [[17, 17, 'red', 'down'], [42, 17, 'blue', 'down'], [17, 42, 'blue', 'down'], [42, 42, 'red', 'down']]) {
+    const door = house(d, x0, y0, 5, colour);
+    for (let x = x0 - 1; x <= x0 + 5; x++) {
+      set('ground', x, y0 + 4, x === door ? T.PATH : T.FLOWERS);
+      if (x !== door) set('objects', x, y0 + 5, T.FENCE);
+    }
+    const road = x0 < 32 ? 31 : 33;
+    for (let x = Math.min(door, road); x <= Math.max(door, road); x++) set('ground', x, y0 + 6, T.PATH);
+    set('ground', door, y0 + 5, T.PATH);
+  }
+  // Lamps at the plaza corners (post on objects, light on the above layer).
+  for (const [x, y] of [[26, 26], [38, 26], [26, 38], [38, 38]]) { set('objects', x, y, T.LAMP); set('above', x, y - 1, T.LAMP_TOP); }
+  for (const [x, y] of [[8, 10], [24, 10], [38, 9], [54, 10], [8, 30], [56, 36], [10, 52], [26, 54], [38, 55], [54, 54]]) plant(d, x, y);
+  for (const [x, y] of [[12, 30], [13, 30], [48, 31], [55, 30], [22, 36], [42, 36], [28, 12], [36, 12]]) set('objects', x, y, T.BUSH);
+  d.spawn = { x: 32, y: 37 };
+  d.npcs = [
+    { ...npc(34, 36, C('Ember'), 'Guide', 'Welcome to Creator World! Every land past this plaza is drawn by a player. Open "Worlds" to visit one, or claim your own plot.',
+      [['How do I build?', 'Press "My plot" and claim a free plot. You build in a private draft, then submit it for review.'],
+       ['Who drew this town?', 'The developers did, with the same tile and character tools you get. Nothing here is special.']]), emote: 'scuba' },
+    npc(30, 36, SIGN, 'Sign', 'CREATOR WORLD PLAZA\nWalk with WASD or the arrow keys. Face someone and press E or Space to talk.'),
+    npc(23, 24, C('Pip'), 'Builder', 'This house is only tiles: a roof, walls, windows and a door. The top row of the roof sits on the above layer, so you can walk behind it.',
+      [['Can I build one?', 'Yes. Claim a plot, then paint with the house tiles in your starter set. Recolour them to make them yours.']]),
+    npc(48, 23, C('Hazel'), 'Gardener', 'I drew every petal in this garden, one pixel at a time. Your plot can have flowers too. Look for them in your tile list.'),
+    npc(50, 30, C('Elder Moss'), 'Elder', 'I have watched this pond since the world was a blank grid. Each creator\'s land has its own story. Go and find them.'),
+    npc(35, 49, SIGN, 'Sign', 'SOUTH ROAD\nThe lands of other creators are reached through "Worlds" at the top of the screen.'),
+  ];
+  return d;
+}
+const newPlot = () => { const d = blankPlot(); d.tiles = starterTiles(); d.chars = starterChars(); return d; };
+module.exports = { hubPlot, newPlot, starterTiles, T };

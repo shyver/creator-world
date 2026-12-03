@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "creator-world",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["server/index.js"],
+      "env": { "ADMIN_KEY": "dev-admin-key" },
+      "port": 2567
+    }
+  ]
+}
