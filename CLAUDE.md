@@ -81,7 +81,9 @@ Preview in the app's browser pane: `.claude/launch.json` config `creator-world` 
 6. **Data safety.** Any storage change must migrate existing `world.json` data, or say clearly that it does not.
    Published versions are immutable.
 7. Update the README ("What is in", "Known limits") and the checklist below whenever an item changes status.
-8. The project is **not a git repo yet**. Suggest `git init` before the first large change. Commit only when the user asks.
+8. **Version control.** Git, branch `main`, remote https://github.com/shyver/creator-world. Commit each finished, tested change
+   (after `npm run build && npm test`) as a small, focused commit and push it. Never add Claude as a co-author or contributor:
+   no `Co-Authored-By` trailers and no "Generated with" footers. Never commit `data/`, `.env`, or build output.
 
 ## Public MVP Definition of Done
 Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; it is the roadmap.
