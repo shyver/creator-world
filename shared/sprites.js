@@ -157,6 +157,23 @@ const ACC = {
     null,
     [15, T(['ohhhho..........', '.oo.............'])],
   ],
+  // Worn backwards: the snapback strap (with a metal snap) faces forward, the brim hangs over the back of the head.
+  capback: [
+    [3, T(['....oooooooo....', '...oaaaaaaaao...', '..oaaaaaaaaaao..', '.oaaaaaaaaaaaao.', '.oaaaaoooaaaaao.', 'oAAAAohhhoAAAAAo', 'oAAAAAmmmAAAAAAo', 'oooooooooooooooo'])],
+    [3, T(['....oooooooo....', '...oaaaaaaaao...', '..oaaaaaaaaaao..', '.oaaaaaaaaaaaao.', 'oaaaaaaaaaaaaaao', 'oAAAAAAAAAAAAAAo', 'oooooooooooooooo',
+           '..oAAAAAAAAAAo..', '...oooooooooo...'])],
+    [3, T(['....oooooooo....', '...oaaaaaaaao...', '..oaaaaaaaaaao..', '.oaaaaaaaaaaaao.', '.oaaaaaaaaaaaaoo', 'oaaaaaaaaAAAAAAo', 'oooooooooooooooo'])],
+  ],
+  goatee: [
+    [15, T(['......h..h......', '......hhhh......', '.....ohhhho.....', '......oooo......'])],
+    null,
+    [15, T(['..h.............', '..ohh...........', '..ohho..........', '...oo...........'])],
+  ],
+  chain: [ // wallet chain looping from the belt to a back pocket
+    [22, T(['.........m......', '.........m......', '..........m.....', '...........m....', '...........m....'])],
+    [22, T(['......m.........', '......m.........', '.....m..........', '....m...........', '....m...........'])],
+    [22, T(['.........m......', '.........m......', '..........m.....', '..........m.....'])],
+  ],
   // Fox-folk parts: pointed ears (inner ear uses the blush role), a cream muzzle with a dark nose, and a bushy tail.
   ears: [
     [1, T(['..o..........o..', '..oo........oo..', '..oso......oso..', '..osro....orso..', '..osrroooorrso..', '...osssssssso...'])],
@@ -206,6 +223,8 @@ const PRESETS = [
   build('Elder Moss', { hair: 'short', top: 'jacket', acc: ['glasses', 'mustache'] }, [1, 21, 20, 16, 47, 13, 39, 40, 18, 16, 31, 30, 33, 26, 5]),
   build('Pip', { hair: 'spiky', top: 'tee', acc: ['headband'] }, [1, 19, 18, 16, 46, 15, 10, 9, 46, 3, 3, 25, 13, 26, 46]),
   build('Clover', { hair: 'bob', top: 'dress', acc: ['scarf'] }, [1, 22, 21, 16, 29, 30, 23, 47, 36, 17, 36, 35, 13, 27, 46]),
+  // A late-90s skater/nu-metal look: backwards red snapback, goatee, black tee, baggy olive cargos, wallet chain.
+  build('Riff', { hair: 'short', top: 'tee', acc: ['capback', 'goatee', 'chain'] }, [1, 22, 21, 16, 17, 18, 46, 15, 39, 16, 3, 25, 13, 27, 47]),
   // Fox-folk: 'skin' is the fur, 'hair' the tail, 'white' the muzzle and tail tip.
   build('Ember', { hair: 'none', top: 'tee', acc: ['ears', 'muzzle', 'scarf', 'tail'] }, [1, 31, 30, 16, 31, 23, 37, 36, 18, 16, 27, 26, 23, 28, 46]),
 ];

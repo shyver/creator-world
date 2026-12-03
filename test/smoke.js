@@ -37,6 +37,12 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const R = require('../shared/rules'), hub = require('../server/seed').hubPlot();
   assert.ok(hub.tiles.every(R.cleanTile) && hub.chars.every(R.cleanChar));
   assert.ok(!R.blocked(hub, hub.spawn.x, hub.spawn.y, new Set()), 'hub spawn is walkable');
+  // The plaza fountain: a solid 3x3 basin with its jet's crown on the above layer (never blocks).
+  const fountainTiles = hub.tiles.map((t, i) => /^fountain/.test(t.name) && i + 1).filter(Boolean);
+  assert.equal(fountainTiles.length, 12, '12 fountain tiles');
+  for (let x = 31; x <= 33; x++) { assert.ok(R.blocked(hub, x, 32, new Set()), 'fountain basin is solid'); assert.ok(fountainTiles.includes(hub.above[30 * R.SIZE + x])); }
+  assert.ok(!R.blocked(hub, 32, 30, new Set()), 'walk behind the jet');
+  assert.ok(PRESETS.some(p => p.name === 'Riff'), 'Riff preset');
   for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');
   // Hub cats (seeded): they stay on open ground, never share a tile, wander, get the zoomies, bolt when stepped on, and can be petted.
   const C = require('../server/cats'); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

@@ -129,10 +129,10 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 - [x] Grid movement with facing and interact-in-front, validated on the server, with tests. (Touch controls are still under P1.)
 - [x] 16x32 character sprites with 4 directions x 3 frames, plus a run cycle (front/back: knee lifts and one arm pumps; side: wide stride with a heel kick and bent arms; the client adds a
       1px airborne bounce between strides and a dust puff per tile), an editor for them, and
-      9 original presets (8 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts). Detail pass:
+      10 original presets (9 humans plus Ember, a fox-folk who is the hub Guide; ears, muzzle and tail are parts). Detail pass:
       characters use rows 1-31 (hair from row 4, head 6-17, body 18-31; `LAYOUT` in `shared/sprites.js`), with 3-row eyes and a
       highlight, ears, a mouth, blush, shoe highlights, 4 outfits (tee with belt, open jacket, overalls, dress) and 5 hair styles
-      (short, long, spiky, bob, ponytail). Accessories: cap, glasses, bow, flower, headband, scarf, backpack, mustache. Characters
+      (short, long, spiky, bob, ponytail). Accessories: cap, backwards cap, glasses, bow, flower, headband, scarf, backpack, mustache, goatee, wallet chain. Characters
       cast a soft ground shadow. They are built from parts in `shared/sprites.js`. NPCs use a plot's characters
       (max 16 per plot).
 - [x] First-run "Who will you be?" screen (also opened by "Look"): pick a preset, or draw your own starting from one. Colour slots
@@ -149,9 +149,11 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
 - [x] Idle life: standing characters breathe (1px bob) and blink, and NPCs glance around and turn back. All of it is derived
       client-side from each direction's stand frame, so player-drawn characters animate too. A character whose 12 frames are
       identical (the signpost) counts as a still object. Hands are 2x2 pixels so they read at 1x.
-- [x] Hub redrawn as an original cozy town: 30 starter tiles (paths, plaza, fountain, flowers, fences, lamps, timber houses
-      with red/blue roofs whose top rows sit in the above layer), 4 houses, a pond, a forest border and 6 NPCs including signposts.
-      New plots get the same 30 tiles. Existing saved plots keep their own tiles (no migration needed).
+- [x] Hub redrawn as an original cozy town: 42 starter tiles (paths, plaza, flowers, fences, lamps, timber houses
+      with red/blue roofs whose top rows sit in the above layer, and a 3x4-tile round stone fountain with a pedestal and a water jet
+      whose crown is in the above layer), 4 houses, a pond, a forest border and 6 NPCs including signposts.
+      New plots get the same 42 tiles (tile ids only ever grow: the fountain is 31-42).
+      Riff (backwards snapback, goatee, wallet chain) is an original late-90s look. Presets are never likenesses of real people. Existing saved plots keep their own tiles (no migration needed).
 - [x] UI chrome restyled: header, footer, side panels, modals and notices share the dialogue box frame (cream panel, dark
       border, blue inner line), with Pixelify Sans and chunky pixel buttons (all in `public/index.html`).
 - [x] Default names are silly two-word combos (`guestName()` in `shared/rules.js`, for example GoblinToad). Keep the word lists

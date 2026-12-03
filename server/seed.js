@@ -75,9 +75,50 @@ const bush = (x, y) => {
 };
 const cobble = (x, y) => { const ox = (Math.floor(y / 4) % 2) * 2; return y % 4 === 3 || (x + ox) % 4 === 3 ? 'm' : (x + ox) % 4 === 0 && y % 4 === 0 ? 'h' : 's'; };
 
+// An original 48x64 plaza fountain in 3/4 view, split into 3x4 tiles: the top row (the jet's crown) goes on the above layer so the
+// spray draws over players behind it; the other rows (pedestal, basin, front wall) are solid objects.
+const FX = 23.5, FY = 40, FRX = 23.5, FRY = 13; // basin ellipse
+const SPRAY = new Set();
+for (let k = -3; k <= 3; k++) if (k) for (let t = 0; t <= 1.0001; t += 0.05) { // droplets arc out of the jet and fall into the bowl
+  const x = Math.round(FX + k * 2.3 * t), y = Math.round(9 - 6 * t + 13 * t * t); if (y < 20) SPRAY.add(x + ',' + y); }
+function fountain(x, y) {
+  const dx = x - FX, ell = (rx, ry, cy) => (dx / rx) ** 2 + ((y - cy) / ry) ** 2;
+  // Jet and spray.
+  if (y >= 7 && y <= 19 && (x === 23 || x === 24)) return y < 11 || (x + y) % 5 ? 'J' : 'L';
+  if (y >= 11 && y <= 19 && (x === 22 || x === 25) && (y + x) % 3) return 'L';
+  if (SPRAY.has(x + ',' + y)) return (x + y) % 2 ? 'J' : 'L';
+  if (y >= 4 && y <= 6 && Math.abs(dx) <= 2.5 && (x + y) % 2) return 'J';
+  // Pedestal bowl (top ellipse with water), its underside and the column.
+  const b = ell(7.5, 2.6, 21);
+  if (b <= 1) return b > 0.72 ? (y < 21 ? 's' : 'o') : (x + y) % 4 ? 'w' : 'l';
+  if (y > 21 && y <= 24 && Math.abs(dx) <= 7.5 - (y - 21) * 1.6) return Math.abs(dx) > 6.4 - (y - 21) * 1.6 || y === 24 ? 'o' : y === 22 ? 's' : 'm';
+  if (y > 24 && y <= 44 && Math.abs(dx) <= 3.5) return Math.abs(dx) > 2.9 ? 'o' : dx < -1 ? 'h' : dx > 1.5 ? 'm' : 's';
+  if (y >= 23 && y <= 41 && Math.abs(dx) === 7.5 && (y + x) % 3) return 'L'; // water falling from the bowl into the basin
+  // Basin: outline, stone rim, water with a shaded back edge, ripples and sparkles.
+  const e = ell(FRX, FRY, FY);
+  if (e <= 1) {
+    const i = ell(FRX - 4, FRY - 3.2, FY + 0.6);
+    if (e > 0.9) return 'o';
+    if (i > 1) return i < 1.22 && y < FY ? 'm' : y < FY - 6 ? 'h' : 's';
+    if (i > 0.72 && y < FY) return 'd';
+    if (y >= 42 && y <= 44 && Math.abs(dx) <= 5) return (x + y) % 2 ? 'J' : 'l'; // splash ring at the column's foot
+    if ((x * 13 + y * 7) % 37 === 0) return 'J';
+    return Math.floor(Math.sqrt(i) * 10) % 3 === 0 && (x * 7 + y * 3) % 5 ? 'l' : 'w';
+  }
+  // Front wall of the basin, with curved stone courses.
+  if (y > FY && Math.abs(dx) < FRX) {
+    const top = FY + FRY * Math.sqrt(1 - (dx / FRX) ** 2), k = y - Math.round(top);
+    if (k > 0 && k <= 9) return k === 9 || Math.abs(dx) > FRX - 1.2 ? 'o' : k === 1 ? 's' : k === 5 ? 'M' : (x + (k > 5 ? 3 : 0)) % 6 === 0 ? 'M' : 'm';
+  }
+  return '.';
+}
+const FOUNTAIN = { o: 1, h: 13, s: 47, m: 14, M: 15, w: 42, l: 43, d: 41, J: 13, L: 12 };
+const fountainPart = (tx, ty) => tile(`fountain ${['top', 'upper', 'middle', 'bottom'][ty]} ${['left', 'centre', 'right'][tx]}${ty ? '' : ' (above)'}`,
+  (x, y) => fountain(x + tx * 16, y + ty * 16), FOUNTAIN, ty > 0);
+
 // Tile ids are positions in this list (1-based) and stay stable: 1-10 existed before the town tiles were added.
 const T = { GRASS: 1, PATH: 2, WALL: 3, WATER: 4, BUSH: 5, GATE: 6, TREE: 7, FLOWERS: 11, PLAZA: 12, FENCE: 13, LAMP_TOP: 14, LAMP: 15,
-  HOUSE_WALL: 16, WINDOW: 17, DOOR: 18, ROOF: { red: 19, blue: 25 } };
+  HOUSE_WALL: 16, WINDOW: 17, DOOR: 18, ROOF: { red: 19, blue: 25 }, FOUNTAIN: 31 };
 const starterTiles = () => [
   tile('grass', grass, GRASS),
   tile('path', (x, y) => { const h = (x * 5 + y * 11) % 17; return h === 0 ? 's' : h === 9 ? 'l' : 'p'; }, { p: 21, s: 20, l: 23 }),
@@ -94,6 +135,7 @@ const starterTiles = () => [
   tile('lamp post', LAMP_POST, { o: 1, K: 46 }, true),
   tile('house wall', plaster, WALL, true), tile('house window', windowArt, WALL, true), tile('house door', doorArt, WALL, true),
   ...roofSet('red'), ...roofSet('blue'),
+  ...[0, 1, 2, 3].flatMap(ty => [0, 1, 2].map(tx => fountainPart(tx, ty))), // 31-42, row by row
 ];
 
 const at = (x, y) => y * SIZE + x;
@@ -126,10 +168,11 @@ function hubPlot() {
     let g = T.GRASS;
     if (Math.abs(x - 32) <= 1 || Math.abs(y - 32) <= 1) g = T.PATH;
     if (r < 6.5) g = T.PLAZA; else if (r < 8.5 && g === T.GRASS) g = T.FLOWERS;
-    if (r <= 1.5) g = T.WATER; // fountain pool
     if (Math.hypot(x - 51, y - 26) < 3.3) g = T.WATER; // pond
     set('ground', x, y, g);
   }
+  // Plaza fountain: 3x4 tiles centred on (32, 32); its top row (the jet's crown) is on the above layer.
+  for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 3; tx++) set(ty ? 'objects' : 'above', 31 + tx, 30 + ty, T.FOUNTAIN + ty * 3 + tx);
   // Forest border: the world edge is a wall of trees.
   for (let x = 0; x < SIZE - 1; x += 2) { plant(d, x, 1); plant(d, x, SIZE - 1); }
   for (let y = 3; y < SIZE - 1; y += 2) { plant(d, 0, y); plant(d, SIZE - 2, y); }
