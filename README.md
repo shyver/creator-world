@@ -32,7 +32,7 @@ framed dialogue box with typewriter text and a choice list, collision, doors,
 an inventory (a Bag) with items creators draw and name, story NPCs built from scenes (conditions, items given and taken, hidden story flags,
 up to 6 choices that can jump to another scene, NPCs that appear or vanish with story progress, speaker names and portraits),
 progress saved per account per world (guests start fresh; "Start this world again" resets it),
-a featured story world built in: Ea-nāṣir's Fine Copper (an original comedy about the infamous copper merchant of Ur, 14 NPCs, 15 items, four endings), live co-building, manual review, immutable published versions, likes, reports, delist,
+a featured story world built in: Ea-nāṣir's Fine Copper (an original comedy about the infamous copper merchant of Ur, 18 NPCs, 15 items, four endings; Ea-nāṣir is a walking stone worshipper statue; Babylonian glazed-brick gate and walls with lions and dragons, the ziggurat of Nanna you can climb, Hammurabi's law stele, duck weights, beer straws, quffa boats, and history from his real archive), live co-building, manual review, immutable published versions, likes, reports, delist,
 a Dockerfile and Compose setup with automatic HTTPS, `/healthz`, a proxy-aware rate limit (`TRUST_PROXY`) a graceful shutdown that saves everything, and scheduled, integrity-checked database snapshots with an off-box copy hook and a tested `npm run restore`.
 
 ## What is out (on purpose)

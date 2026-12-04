@@ -50,9 +50,9 @@ function setup(evidence) {
   talk('Puzur', 'Ask the riddle.', 'A frog.', "Ea-nāṣir's copper.");
   assert.equal(p.has('reed-bundle'), 1, 'riddle answered: reeds');
   talk('Belti'); assert.deepEqual([p.has('reed-bundle'), p.has('date-cake')], [0, 1], 'reeds for a cake');
-  talk('Arbi'); assert.deepEqual([p.has('date-cake'), p.has('shop-pass')], [0, 1], 'cake for the token');
+  talk('Lu-Nanna'); assert.deepEqual([p.has('date-cake'), p.has('shop-pass')], [0, 1], 'cake for the token');
   assert.ok(canReach(ea, p.have), 'the shop door opens with the token');
-  talk('Kudu', 'Clay for a complaint about Ea-nāṣir?'); talk('Shuma'); assert.equal(p.has('witness-list'), 1, 'statement signed');
+  talk('Kudu', 'Clay for a complaint about Ea-nāṣir?'); talk('Arbituram'); assert.equal(p.has('witness-list'), 1, 'statement signed');
   talk('Ingot #47', "Come with me. You're evidence."); assert.equal(p.has('slag-sample'), 1);
   assert.ok(!d.npcs.some(n => n.name === 'Ingot #47' && R.shown(n, p.have)), 'the ingot left the scrap heap with you');
   if (evidence.includes('archive')) { talk('Shelf of complaints'); assert.equal(p.has('archive'), 1); }
@@ -87,8 +87,12 @@ const finish = (p, ending) => { p.talk('Nanni'); assert.equal(p.has(ending), 1, 
   finish(p, 'ending-scam'); assert.match(p.talk('Habdu').text, /further away/, 'the guard noticed'); }
 // Evidence cannot be shown twice, and "Never mind" leaves him standing.
 { const p = player(); p.talk('Nanni', 'Why me?'); for (const n of ['Puzur']) p.talk(n, 'Ask the riddle.', "Ea-nāṣir's copper.");
-  p.talk('Belti'); p.talk('Arbi');
+  p.talk('Belti'); p.talk('Lu-Nanna');
   p.talk('Ea-nāṣir', "I'm here for Nanni.", "Nanni's complaint tablet.");
   const r = p.talk('Ea-nāṣir'); assert.ok(!r.choices.some(c => c.label === "Nanni's complaint tablet."), 'shown once');
   assert.equal(p.has('pressure'), 1); p.talk('Ea-nāṣir', 'Never mind.'); assert.equal(p.has('pressure'), 1); }
+// The history extras: every one can be reached from the start (the priestess by climbing the ziggurat's stairs) and has something to say.
+for (const name of ['Geme', 'Laws of Hammurabi', 'Bazi', 'Plaque']) { const p = player(), r = p.talk(name); assert.ok(r.choices.length >= 1, name + ' has choices'); }
+{ const top = d.npcs.find(n => n.name === 'Geme'); assert.ok(top.y < 6 && R.blocked(d, top.x, top.y + 2, new Map()), 'Geme stands on the ziggurat, next to solid terraces'); }
+assert.equal(d.chars.find(c => c.name === 'Ea-nāṣir').frames.length, 12, 'Ea-nāṣir is a walking statue');
 console.log('STORY TESTS PASSED (4 endings)');

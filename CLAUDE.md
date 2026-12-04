@@ -190,7 +190,11 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       gave, so saved plots keep working. Progress is saved per account per live world; guests and drafts start fresh; players can reset.
 - [x] **Featured world: Ea-nāṣir's Fine Copper.** An original, Undertale-like comedy story (the genre only: no names, characters, text,
       art or music from that game). You help Nanni, whose copper complaint tablet is real history (paraphrased, never quoted
-      from a modern translation). 14 NPCs, 15 items, a locked shop, evidence, four endings. Listed first in Worlds.
+      from a modern translation). 18 NPCs, 15 items, a locked shop, evidence, four endings. Listed first in Worlds.
+      Ea-nāṣir is a walking statue drawn in the style of Sumerian worshipper statues (no portrait of him exists). Babylonian look:
+      glazed-brick gate and walls with lions and mušḫuššu dragons (after the Ishtar Gate, a deliberate anachronism the guard jokes about),
+      a climbable ziggurat of Nanna, Hammurabi's laws, and true details (Arbituram's complaint, Dilmun and Magan copper, Woolley's dig,
+      Enheduanna, sexagesimal weights). Keep facts checkable and paraphrased; invented names stay invented.
 
 ### P1: needed for a good first public impression
 - [ ] **Undo/redo** in the map painter and the pixel editor.
