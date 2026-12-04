@@ -32,7 +32,7 @@ const api = async (u, body, h = {}) => { const r = await fetch(URL + '/api/' + u
 const cookieOf = r => (r.headers.getSetCookie().find(c => c.startsWith('cw_session=')) || '').split(';')[0];
 const loginAs = async (who, h = {}) => cookieOf(await fetch(`${URL}/auth/dev?as=${who}`, { redirect: 'manual', headers: h }));
 async function join(o, cookie) { const r = await new Client('ws://localhost:' + PORT, cookie && { headers: { cookie } }).joinOrCreate('plot', o); const log = {};
-  for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'flags', 'chat', 'face', 'skin', 'skins', 'cats', 'pet']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
+  for (const t of ['init', 'state', 'op', 'dialog', 'notice', 'inv', 'hidden', 'chat', 'face', 'skin', 'skins', 'cats', 'pet']) r.onMessage(t, m => (log[t] ||= []).push(m)); await sleep(300); return { r, log }; }
 const me = (log, name) => log.state.at(-1).find(e => e[1] === name); // [id, name, x, y, dir, avatar]
 const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep(ms); r.send('input', { dx: 0, dy: 0 }); await sleep(300); };
 
@@ -56,7 +56,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.ok(stepAt(32, 38) && stepAt(26, 32) && !stepAt(32, 36), 'step on the rim, not inside');
   assert.ok(!R.blocked(hub, 32, 38, new Set()) && !R.blocked(hub, 32, 39, new Set()), 'you can walk off the plaza');
   const riff = hub.npcs.find(n => n.name === 'Riff');
-  assert.equal(hub.chars[riff.char - 1].name, 'Riff', 'Riff hangs out in the hub as himself'); assert.match(riff.text, /biscuit look limp/);
+  assert.equal(hub.chars[riff.char - 1].name, 'Riff', 'Riff hangs out in the hub as himself'); assert.match(riff.scenes[0].text, /biscuit look limp/);
   for (const n of hub.npcs) assert.equal(hub.objects[n.y * R.SIZE + n.x], 0, n.name + ' stands on open ground');
   // Hub cats (seeded): they stay on open ground, never share a tile, wander, get the zoomies, bolt when stepped on, and can be petted.
   const C = require('../server/cats'); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -130,7 +130,8 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const od = old.log.init[0].data;
   assert.ok(od.chars.length > 0, 'legacy plot gets starter characters');
   assert.equal(od.npcs[0].char, 1); assert.equal(od.npcs[0].tile, undefined); assert.equal(od.above.length, 4096, 'legacy plot gets an above layer');
-  assert.deepEqual(od.tiles[0].pal, [...Array(15).keys()].map(i => i + 1), 'legacy tile keeps its colours'); assert.equal(od.schema, 3);
+  assert.deepEqual(od.tiles[0].pal, [...Array(15).keys()].map(i => i + 1), 'legacy tile keeps its colours'); assert.equal(od.schema, 4);
+  assert.deepEqual([od.npcs[0].scenes.length, od.npcs[0].scenes[0].text], [1, 't'], 'legacy NPC text becomes its first scene');
   old.r.leave();
 
   const [, { id }] = await api('claim', { title: 'T', name: 'Not me' }, { cookie: owner }); // the plot shows the account name
@@ -140,7 +141,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   const a = await join({ plotId: id, mode: 'draft', v: 0, name: 'Ann' }, owner);
   const nChars = a.log.init[0].data.chars.length;
   a.r.send('op', { type: 'paint', layer: 'ground', id: 1, cells: [...Array(4096).keys()] });
-  a.r.send('op', { type: 'npc', npc: { x: 33, y: 32, char: 2, name: 'K', text: 'take', gives: 'key', choices: [], emote: 'scuba' } });
+  a.r.send('op', { type: 'npc', npc: { x: 33, y: 32, char: 2, name: 'K', scenes: [{ text: 'take', give: 'key' }], emote: 'scuba' } });
   // A solid wall tile painted on the above layer, west of spawn: drawn over players, never blocks them.
   const roof = [25, 26, 27, 28, 29, 30, 31].map(x => 32 * 64 + x);
   a.r.send('op', { type: 'paint', layer: 'above', id: 3, cells: roof });
@@ -151,13 +152,19 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   a.r.send('op', { type: 'char', id: 1, char: { frames: [] } });
   a.r.send('op', { type: 'char', id: nChars + 3, char: PRESETS[0] }); // leaves a gap: rejected
   await sleep(300); assert.equal(a.log.op.length, 4); assert.equal(a.log.notice.length, 5);
+  // Items: a plot starts with a Key; builders add more. Keys are unique, and the icon is validated like a tile.
+  const gem = { key: 'gem', name: 'Gem', desc: 'Shiny.', pal: [...R.IDENTITY], pixels: Array(16).fill('1'.repeat(16)) };
+  a.r.send('op', { type: 'item', id: 2, item: gem }); a.r.send('op', { type: 'item', id: 3, item: { ...gem, name: 'Twin' } });
+  a.r.send('op', { type: 'item', id: 3, item: { ...gem, key: 'Bad Key!' } }); await sleep(300);
+  assert.deepEqual(a.log.op.slice(4).map(o => o.item.key), ['gem'], 'one gem; a second "gem" and a bad key are rejected');
+  a.r.send('op', { type: 'delitem', id: 2 }); await sleep(200); assert.equal(a.log.op.at(-1).type, 'delitem');
   assert.equal((await api(`plots/${id}/submit`, {}, { cookie: owner }))[0], 200);
   assert.equal((await api(`admin/${id}/approve`, {}))[0], 403);
   assert.equal((await api(`admin/${id}/approve`, {}, { 'x-admin': 'k' }))[0], 200);
 
   const v = await join({ plotId: id, mode: 'live', v: 1, name: 'Bob', avatar: 3 });
   const init = v.log.init[0].data;
-  assert.equal(init.npcs[0].text, undefined, 'logic must stay on server');
+  assert.equal(init.npcs[0].scenes, undefined, 'logic must stay on server'); assert.equal(init.items[0].key, 'key', 'items are public');
   assert.equal(init.npcs[0].char, 2); assert.equal(init.chars.length, nChars + 1); assert.equal(init.above[roof[0]], 3);
   assert.deepEqual(me(v.log, 'Bob').slice(2), [32, 32, 0, 3], 'spawns on its tile, facing down, with its avatar');
   v.r.send('op', { type: 'paint', layer: 'ground', id: 0, cells: [0] });
@@ -167,8 +174,29 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   await hold(v.r, 1, 0, 200); // press right: turns, then bumps into the NPC
   assert.deepEqual(me(v.log, 'Bob').slice(2, 5), [32, 32, 3], 'turned right without moving');
   v.r.send('talk'); v.r.send('chat', 'hi'); await sleep(300);
-  assert.equal(v.log.dialog[0].text, 'take'); assert.deepEqual(v.log.flags[0], ['key']); assert.equal(v.log.chat[0].text, 'hi'); assert.ok(!v.log.op);
+  assert.equal(v.log.dialog[0].text, 'take'); assert.deepEqual(v.log.inv.at(-1), [['key', 1]], 'the item is in the bag');
+  assert.ok(v.log.notice.includes('You got: Key')); assert.equal(v.log.chat[0].text, 'hi'); assert.ok(!v.log.op);
   assert.deepEqual(v.log.face[0], { x: 33, y: 32, dir: 2, emote: 'scuba' }, 'NPC turns to face the player and plays its emote');
+
+  // The featured story world: listed first, served from code, live for everyone. Story NPCs can be hidden (Ea-nāṣir at the
+  // court until you accuse him), hidden flags never reach the client, and a logged-in player's progress is kept.
+  const worlds = (await api('worlds'))[1]; assert.deepEqual([worlds[0].id, worlds[0].featured], ['ea-nasir', true], 'the story world is featured');
+  const story = require('../server/story').eaNasirPlot(), courtEa = story.npcs.findIndex(n => n.show.need.length && n.name === 'Ea-nāṣir');
+  const habdu = async cookie => { const s = await join({ plotId: 'ea-nasir', mode: 'live', v: 0, name: 'Sam' }, cookie);
+    assert.deepEqual(me(s.log, 'Ann') ? me(s.log, 'Ann').slice(2, 4) : me(s.log, 'Sam').slice(2, 4), [32, 59], 'starts at the city gate');
+    await hold(s.r, 1, 0, 700); s.r.send('talk'); await sleep(300); return s; }; // walks east up to Habdu the guard
+  const s1 = await habdu(owner);
+  assert.ok(s1.log.hidden[0].includes(courtEa), 'Ea-nāṣir is not at the court yet');
+  assert.match(s1.log.dialog[0].text, /The city of Ur/); assert.deepEqual(s1.log.dialog[0].choices, ['Who is Ea-nāṣir?', 'Got it.']);
+  s1.r.send('choose', 0); await sleep(300); assert.match(s1.log.dialog[1].text, /Ask old Nanni/);
+  assert.deepEqual(s1.log.inv.at(-1), [], 'story flags are not items'); assert.ok(!(s1.log.notice || []).length, 'and are not announced');
+  s1.r.leave(); await sleep(200);
+  const s2 = await habdu(owner); assert.match(s2.log.dialog[0].text, /^Nanni lives west/, 'progress is kept for an account');
+  s2.r.send('reset'); await sleep(300); s2.r.send('talk'); await sleep(300); assert.ok(!s2.log.dialog[1], 'reset puts you back at the gate');
+  s2.r.leave(); await sleep(200);
+  const s3 = await habdu(owner); assert.match(s3.log.dialog[0].text, /The city of Ur/, 'after a reset the story starts again'); s3.r.leave();
+  const s4 = await habdu(); assert.match(s4.log.dialog[0].text, /The city of Ur/, 'guests start fresh'); s4.r.leave();
+  await assert.rejects(join({ plotId: 'ea-nasir', mode: 'draft', v: 0 }, owner), 'nobody edits the featured world');
 
   // Grid movement at a server-controlled running pace (1 tile per R.STEP after a short turn).
   await hold(v.r, -999, 0, 1000);
@@ -216,7 +244,7 @@ const hold = async (r, dx, dy, ms) => { r.send('input', { dx, dy }); await sleep
   assert.equal((await api('admin/queue', undefined, { 'x-admin': 'k' }))[1].reports[0].reason, 'looks odd', 'reports survive');
   const back = await join({ plotId: id, mode: 'draft', v: 0, name: 'Ann' }, owner), bd = back.log.init[0].data;
   assert.equal(bd.ground[4095], 1); assert.equal(bd.above[roof[0]], 3); assert.equal(bd.npcs[0].emote, 'scuba', 'drafts survive');
-  const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0 }, lee); assert.equal(old2.log.init[0].data.schema, 3, 'imported plots survive');
+  const old2 = await join({ plotId: 'old1', mode: 'draft', v: 0 }, lee); assert.equal(old2.log.init[0].data.schema, R.SCHEMA, 'imported plots survive');
   const live2 = await join({ plotId: id, mode: 'live', v: 2, name: 'Bob' }); assert.equal(live2.log.init[0].data.npcs[0].char, 2);
   for (const c of [back, old2, live2]) c.r.leave();
   // Behind a proxy (TRUST_PROXY=1) the rate limit counts each real client IP from X-Forwarded-For, not the proxy.

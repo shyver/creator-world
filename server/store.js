@@ -19,6 +19,8 @@ sql.exec(`
     created INTEGER NOT NULL, UNIQUE (provider, subject));
   CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(id), expires INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  -- Story progress of an account in a world: its items and flags as JSON [[key, count], ...].
+  CREATE TABLE IF NOT EXISTS progress (user TEXT NOT NULL, plot TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (user, plot));
 `);
 
 // users.attached: set once the account has taken over a pre-login browser token's plots (added after the first SQLite release).
@@ -93,7 +95,12 @@ const newSession = user => { const raw = crypto.randomBytes(32).toString('base64
 const sessionUser = raw => raw ? a.find.get(sha(raw), Date.now()) || null : null;
 const endSession = raw => raw && a.end.run(sha(raw));
 const markAttached = id => a.attach.run(id).changes === 1;
+// Progress is written at once: it changes only when someone talks, and losing an item would hurt.
+const pq = { get: sql.prepare('SELECT data FROM progress WHERE user = ? AND plot = ?'), del: sql.prepare('DELETE FROM progress WHERE user = ? AND plot = ?'),
+  put: sql.prepare('INSERT INTO progress (user, plot, data, at) VALUES (?, ?, ?, ?) ON CONFLICT (user, plot) DO UPDATE SET data = excluded.data, at = excluded.at') };
+const loadProgress = (user, plot) => { try { return new Map(JSON.parse(pq.get.get(user, plot)?.data || '[]')); } catch { return new Map(); } };
+const saveProgress = (user, plot, have) => have.size ? pq.put.run(user, plot, JSON.stringify([...have]), Date.now()) : pq.del.run(user, plot);
 const versionCount = id => sql.prepare('SELECT COUNT(*) c FROM versions WHERE plot = ?').get(id).c;
 // A consistent copy of the live database (SQLite's online backup API), taken without pausing the game. Pending changes go in first.
 const snapshot = async file => { flush(); await sql.backup(file); };
-module.exports = { db, save, flush, close, ping, snapshot, DIR, FILE, versionCount, KEEP, upsertUser, newSession, sessionUser, endSession, markAttached, SESSION_DAYS };
+module.exports = { db, save, flush, close, ping, snapshot, loadProgress, saveProgress, DIR, FILE, versionCount, KEEP, upsertUser, newSession, sessionUser, endSession, markAttached, SESSION_DAYS };

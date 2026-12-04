@@ -3,7 +3,8 @@ const path = require('path'), http = require('http'), crypto = require('crypto')
 const { Server, Room } = require('@colyseus/core');
 const { WebSocketTransport } = require('@colyseus/ws-transport');
 const { makeCats, tickCats, petCat, catView } = require('./cats');
-const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, ping, KEEP, markAttached } = require('./store');
+const R = require('../shared/rules'), { PRESETS } = require('../shared/sprites'), { hubPlot, newPlot } = require('./seed'), { db, save, close, ping, KEEP, markAttached, loadProgress, saveProgress } = require('./store');
+const { eaNasirPlot } = require('./story');
 const auth = require('./auth');
 
 const PORT = +process.env.PORT || 2567, ADMIN_KEY = process.env.ADMIN_KEY || '';
@@ -13,6 +14,8 @@ const hash = s => crypto.createHash('sha256').update(String(s)).digest('hex');
 const rand = n => crypto.randomBytes(n).toString('hex');
 const clone = o => JSON.parse(JSON.stringify(o));
 const HUB = hubPlot();
+// Featured worlds are built from code at every start, like the hub: always live, not editable, not in the review flow.
+const FEATURED = { 'ea-nasir': { id: 'ea-nasir', title: "Ea-nāṣir's Fine Copper", ownerName: 'Creator World', data: eaNasirPlot() } };
 const live = new Set(); // open rooms
 
 // Identity: 'u:<account id>' for logged-in players, null for guests. Plots claimed before logins are owned by hash(browser token)
@@ -22,18 +25,20 @@ const nameOf = user => R.str(user.name, 16).trim() || 'Player'; // in-game name 
 const role = (p, uid) => !p || !uid ? null : p.owner === uid ? 'owner' : p.builders.includes(uid) ? 'builder' : null;
 const published = p => p?.versions.at(-1)?.data;
 // Visitors never receive dialogue or quest logic, only what is needed to draw.
-const publicView = d => ({ tiles: d.tiles, chars: d.chars, ground: d.ground, objects: d.objects, above: d.above, spawn: d.spawn,
-  npcs: d.npcs.map(n => ({ x: n.x, y: n.y, char: n.char, dir: n.dir, name: n.name })) });
+// Items (names, descriptions, icons) are public; who may see an NPC is not.
+const publicView = d => ({ tiles: d.tiles, chars: d.chars, items: d.items || [], ground: d.ground, objects: d.objects, above: d.above, spawn: d.spawn,
+  npcs: d.npcs.map(n => ({ x: n.x, y: n.y, char: n.char, dir: n.dir, name: n.name, portrait: n.portrait })) });
 const OPPOSITE = [1, 0, 3, 2];
 const avatar = v => Number.isInteger(v) && v >= 0 && v < PRESETS.length ? v : 0;
 
 class PlotRoom extends Room {
   onCreate({ plotId, mode }) {
     this.plotId = plotId; this.mode = mode === 'draft' ? 'draft' : 'live'; this.maxClients = 30;
-    if (plotId !== 'hub' && !db.plots[plotId]) throw new Error('No such plot');
+    const feat = FEATURED[plotId];
+    if (plotId !== 'hub' && !feat && !db.plots[plotId]) throw new Error('No such plot');
     this.players = new Map(); live.add(this);
     // Live rooms keep the version they opened with, so publishing never disturbs visitors.
-    this.snapshot = plotId === 'hub' ? HUB : this.mode === 'live' ? published(db.plots[plotId]) : null;
+    this.snapshot = plotId === 'hub' ? HUB : feat ? feat.data : this.mode === 'live' ? published(db.plots[plotId]) : null;
     if (this.mode === 'live' && !this.snapshot) throw new Error('Not published');
     this.cats = plotId === 'hub' ? makeCats(HUB) : null; // the hub has cats
     this.setMetadata({ plotId, mode: this.mode });
@@ -54,14 +59,16 @@ class PlotRoom extends Room {
       if (!p || Date.now() - p.chatAt < 1000) return; const text = R.str(m, 120).trim(); if (!text) return;
       p.chatAt = Date.now(); this.broadcast('chat', { id: c.sessionId, text }); });
     this.onMessage('talk', c => this.talk(c));
-    this.onMessage('choose', (c, i) => { const p = this.players.get(c.sessionId), n = p?.talking, ch = n?.choices[i];
-      if (!ch || !this.near(p, n)) return; p.talking = null; this.grant(c, p, ch.gives);
-      c.send('dialog', { name: n.name, text: ch.reply, choices: [] }); });
+    this.onMessage('choose', (c, i) => this.choose(c, i));
+    // Forget my progress here (items and flags) and start again from the spawn point.
+    this.onMessage('reset', c => { const p = this.players.get(c.sessionId); if (!p) return;
+      p.have.clear(); p.talking = null; this.keep(p); Object.assign(p, this.data().spawn, { want: -1, walking: false });
+      this.sync(c, p); c.send('notice', 'Progress forgotten. Back to the start.'); });
     this.onMessage('op', (c, op) => {
       const p = this.players.get(c.sessionId); if (this.mode !== 'draft' || !p) return;
       const plot = db.plots[this.plotId]; if (!role(plot, p.uid)) return;
       const done = R.applyOp(plot.draft, op);
-      if (done) { save(this.plotId); this.broadcast('op', done); } else c.send('notice', 'That edit was rejected.');
+      if (done) { save(this.plotId); this.broadcast('op', done); if (/npc|item/.test(done.type)) this.syncAll(); } else c.send('notice', 'That edit was rejected.');
     });
     this.setSimulationInterval(dt => this.tick(Math.min(dt, 100) / 1000), 50);
   }
@@ -75,15 +82,18 @@ class PlotRoom extends Room {
   }
   // Logged-in players always appear under their account name (Discord display name), so nobody can pose as someone else.
   onJoin(client, o, { uid, name }) {
-    const d = this.data(), plot = db.plots[this.plotId];
+    const d = this.data(), plot = db.plots[this.plotId] || FEATURED[this.plotId];
+    // Logged-in players keep their items and story flags in live worlds. Drafts (builders testing) and guests start fresh.
+    const have = this.mode === 'live' && uid ? loadProgress(uid, this.plotId) : new Map();
     const p = { name: name || R.str(o.name, 16).trim() || R.guestName(), uid, x: d.spawn.x, y: d.spawn.y,
-      dir: 0, want: -1, busy: 0, walking: false, av: avatar(o.avatar), skin: null, skinAt: 0, flags: new Set(), chatAt: 0, talking: null };
+      dir: 0, want: -1, busy: 0, walking: false, av: avatar(o.avatar), skin: null, skinAt: 0, have, chatAt: 0, talking: null };
     this.players.set(client.sessionId, p);
-    client.send('init', { id: client.sessionId, mode: this.mode, role: role(plot, p.uid),
+    client.send('init', { id: client.sessionId, mode: this.mode, role: role(db.plots[this.plotId], p.uid), featured: !!FEATURED[this.plotId],
       title: plot?.title || 'Spawn Hub', owner: plot?.ownerName || 'Developers',
       data: this.mode === 'draft' ? d : publicView(d), x: p.x, y: p.y });
     client.send('skins', [...this.players].filter(([, q]) => q.skin).map(([id, q]) => [id, q.skin]));
     if (this.cats) client.send('cats', catView(this.cats));
+    this.sync(client, p);
   }
   onLeave(c) { this.players.delete(c.sessionId); }
   onDispose() { live.delete(this); }
@@ -95,26 +105,50 @@ class PlotRoom extends Room {
       if (p.want < 0) { p.busy = 0; p.walking = false; continue; }
       if (p.want !== p.dir && !p.walking) { p.dir = p.want; p.busy = R.TURN; continue; }
       p.dir = p.want; const [dx, dy] = R.DIRS[p.dir];
-      if (R.blocked(d, p.x + dx, p.y + dy, p.flags)) { p.busy = 0; p.walking = false; continue; }
+      if (R.blocked(d, p.x + dx, p.y + dy, p.have)) { p.busy = 0; p.walking = false; continue; }
       p.x += dx; p.y += dy; p.busy = Math.max(p.busy, -R.STEP) + R.STEP; p.walking = true;
     }
     this.broadcast('state', [...this.players].map(([id, p]) => [id, p.name, p.x, p.y, p.dir, p.av]));
     if (this.cats && tickCats(this.cats, d, [...this.players.values()], dt, Date.now() / 1000)) this.broadcast('cats', catView(this.cats));
   }
   near(p, n) { return Math.abs(p.x - n.x) + Math.abs(p.y - n.y) === 1; }
-  grant(c, p, f) { if (f && !p.flags.has(f)) { p.flags.add(f); c.send('flags', [...p.flags]); c.send('notice', 'You got: ' + f); } }
+  // Tells a player what changed: their bag (items this world defines; hidden flags stay here), which NPCs they cannot see,
+  // and a notice for items won or handed over. Saves progress when something changed.
+  sync(c, p, changes = []) {
+    const d = this.data(), items = d.items || [], name = k => items.find(i => i.key === k)?.name;
+    c.send('inv', items.filter(i => p.have.has(i.key)).map(i => [i.key, p.have.get(i.key)]));
+    c.send('hidden', d.npcs.map((n, i) => R.shown(n, p.have) ? -1 : i).filter(i => i >= 0));
+    const said = changes.filter(([k]) => name(k)).map(([k, n]) => `${n > 0 ? 'You got' : 'Handed over'}: ${name(k)}${Math.abs(n) > 1 ? ' ×' + Math.abs(n) : ''}`);
+    if (said.length) c.send('notice', said.join(' · '));
+    if (changes.length) this.keep(p);
+  }
+  syncAll() { for (const c of this.clients) { const p = this.players.get(c.sessionId); if (p) this.sync(c, p); } }
+  keep(p) { if (this.mode === 'live' && p.uid) saveProgress(p.uid, this.plotId, p.have); }
+  // Shows a scene (after a reply, if any). '@Name:' at the start of a piece keeps the right speaker when texts are joined.
+  say(c, p, n, reply, r) {
+    const texts = [reply, r?.text].filter(Boolean);
+    p.talking = r && r.choices.length ? { n, s: r.s, choices: r.choices } : null;
+    c.send('dialog', texts.length || p.talking ? { name: n.name, text: texts.join('\n\n') || '...', choices: (r?.choices || []).map(x => x.label) } : { end: true });
+  }
+  choose(c, i) {
+    const p = this.players.get(c.sessionId), t = p?.talking, v = t?.choices[i];
+    if (!v || !this.near(p, t.n) || !R.shown(t.n, p.have)) return;
+    const res = R.pickChoice(t.n, t.s, v.i, p.have); if (!res) return;
+    const r = res.next >= 0 ? R.playScene(t.n, res.next, p.have) : null;
+    this.say(c, p, t.n, res.reply, r); this.sync(c, p, [...res.changes, ...(r?.changes || [])]);
+  }
   talk(c) {
     const p = this.players.get(c.sessionId); if (!p) return;
-    const [dx, dy] = R.DIRS[p.dir], n = this.data().npcs.find(n => n.x === p.x + dx && n.y === p.y + dy);
+    const [dx, dy] = R.DIRS[p.dir], n = this.data().npcs.find(n => n.x === p.x + dx && n.y === p.y + dy && R.shown(n, p.have));
     if (!n) { // no NPC in front: maybe a cat to pet
       const cat = this.cats?.find(k => k.x === p.x + dx && k.y === p.y + dy);
       if (cat && petCat(cat, OPPOSITE[p.dir], Date.now() / 1000)) { this.broadcast('pet', { id: cat.id, by: c.sessionId }); this.broadcast('cats', catView(this.cats)); }
       return;
     }
     this.broadcast('face', { x: n.x, y: n.y, dir: OPPOSITE[p.dir], ...(n.emote && { emote: n.emote }) }); // everyone sees the NPC turn (and dance)
-    if (n.requires && !p.flags.has(n.requires)) return c.send('dialog', { name: n.name, text: n.lockedText || '...', choices: [] });
-    p.talking = n; this.grant(c, p, n.gives);
-    c.send('dialog', { name: n.name, text: n.text, choices: n.choices.map(x => x.label) });
+    const s = R.pickScene(n, p.have);
+    if (s < 0) { p.talking = null; return c.send('dialog', { name: n.name, text: '...', choices: [] }); }
+    const r = R.playScene(n, s, p.have); this.say(c, p, n, '', r); this.sync(c, p, r.changes);
   }
 }
 
@@ -133,9 +167,10 @@ const legacy = h => Object.values(db.plots).filter(p => p.owner === h || p.build
 const admin = (req, res, next) => ADMIN_KEY && req.get('x-admin') === ADMIN_KEY ? next() : res.status(403).json({ error: 'Admin only' });
 const fail = (res, msg, code = 400) => res.status(code).json({ error: msg });
 
-app.get('/api/worlds', (req, res) => res.json(Object.values(db.plots).filter(p => p.versions.length && !p.hidden)
-  .map(p => ({ id: p.id, title: p.title, owner: p.ownerName, likes: p.likes.length, version: p.versions.at(-1).n }))
-  .sort((a, b) => b.likes - a.likes)));
+app.get('/api/worlds', (req, res) => res.json([...Object.values(FEATURED).map(f => ({ id: f.id, title: f.title, owner: f.ownerName, featured: true, version: 0 })),
+  ...Object.values(db.plots).filter(p => p.versions.length && !p.hidden)
+    .map(p => ({ id: p.id, title: p.title, owner: p.ownerName, likes: p.likes.length, version: p.versions.at(-1).n }))
+    .sort((a, b) => b.likes - a.likes)]));
 app.get('/api/me', (req, res) => { const t = token(req), u = req.user;
   res.json({ user: u && { name: nameOf(u), provider: u.provider, avatar: u.avatar || null }, providers: auth.enabled,
     legacy: u && !u.attached && t.length >= 16 ? legacy(hash(t)).length : 0 }); });

@@ -184,6 +184,12 @@ const ACC = {
     [25, T(['......oooo......', '.....ohhhho.....', '....ohhHHhho....', '.....ohHHho.....', '......oooo......'])],
     [24, T(['..........oo....', '.........ohho...', '..........ohhho.', '...........ohHHo', '............ooo.'])],
   ],
+  // A full beard that hides the mouth and chin; 'hair' colours.
+  beard: [
+    [19, T(['.oh..........ho.', '.ohh........hho.', '.ohhhhhhhhhhhho.', '..ohhhHHHHhhho..', '...ohhhhhhhho...', '....ohhhhhho....', '.....oooooo.....'])],
+    null,
+    [19, T(['.oh.............', '.ohhh...........', '.ohhhhh.........', '..ohhhhho.......', '...ohhhho.......', '....oooo........'])],
+  ],
 };
 const BEHIND = new Set(['backpack', 'tail']); // drawn behind the arms in the side view
 
@@ -268,5 +274,15 @@ function catSprite(coat) {
   return { pal: fromLegend(['................'], legend).pal, front: art(CAT_ART.front), back: art(CAT_ART.back), side: art(CAT_ART.side),
     gallop: CAT_ART.gallop.map(art), trot: CAT_ART.trot.map(art), sleep: art(CAT_ART.sleep), happy: art(CAT_ART.happy) };
 }
+// Plain item icons (16x16), for items that have not been drawn yet. Creators repaint them in the item editor.
+const ICONS = {
+  bag: [['................', '......oooo......', '.....oaaaao.....', '......oAAo......', '....oooooooo....', '...oaaaaaaaao...', '..oaaawwaaaaao..',
+    '..oaawaaaaaaao..', '.oaaaaaaaaaaaao.', '.oaaaaaaaaaaaao.', '.oaaaaaaaaaaaAo.', '.oaaaaaaaaaaAAo.', '..oAaaaaaaaAAo..', '...oAAAAAAAAo...', '....oooooooo....', '................'],
+    { o: 1, a: 20, A: 18, w: 22 }],
+  key: [['................', '................', '...oooo.........', '..oyyyyo........', '.oyYooyyo.......', '.oyo..oyo.......', '.oyo..oyoooooooo',
+    '.oyyooyyyyyyyyyo', '..oyyyyoooyoyooo', '...oooo...oo.o..', '................', '................', '................', '................', '................', '................'],
+    { o: 1, y: 32, Y: 33 }],
+};
+const itemIcon = kind => { const [rows, legend] = ICONS[kind] || ICONS.bag, { pal, rows: pixels } = fromLegend(T(rows), legend); return { pal, pixels }; };
 const starterChars = () => [...PRESETS.slice(0, 4), signpost(), PRESETS.find(p => p.name === 'Ember')].map(c => JSON.parse(JSON.stringify(c)));
-module.exports = { PRESETS, ROLE_NAMES, LAYOUT, CAT_COATS, catSprite, starterChars, compose, fromLegend, signpost };
+module.exports = { build, itemIcon, PRESETS, ROLE_NAMES, LAYOUT, CAT_COATS, catSprite, starterChars, compose, fromLegend, signpost };

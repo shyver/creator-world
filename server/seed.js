@@ -1,6 +1,6 @@
 // Original starter tiles and the Spawn Hub town. All art is ours, generated here from letters and a colour legend.
-const { SIZE, blankPlot } = require('../shared/rules');
-const { PRESETS, starterChars, fromLegend, signpost } = require('../shared/sprites');
+const { SIZE, blankPlot, cleanNpc } = require('../shared/rules');
+const { PRESETS, starterChars, fromLegend, signpost, itemIcon } = require('../shared/sprites');
 
 // art: 16 strings, or fn(x, y) returning a letter. legend: {letter: master palette index}. '.' is transparent.
 function tile(name, art, legend, solid = false, gate = '') {
@@ -182,8 +182,8 @@ function house(d, x0, y0, w, colour) {
   }
   return door;
 }
-const npc = (x, y, char, name, text, choices = [], dir = 0) => ({ x, y, char, dir, name, text, requires: '', lockedText: '', gives: '', emote: '',
-  choices: choices.map(([label, reply]) => ({ label, reply, gives: '' })) });
+const npc = (x, y, char, name, text, choices = [], dir = 0, emote = '') => cleanNpc({ x, y, char, dir, name, emote,
+  scenes: [{ text, choices: choices.map(([label, reply]) => ({ label, reply })) }] });
 
 // The plaza: stones worn, cracked and mossy here and there, and a splash zone round the fountain. The fountain is not
 // perfect: it throws water over its rim, mostly east with the wind, so the stones there are wet and puddled.
@@ -256,9 +256,10 @@ function hubPlot() {
   for (const [x, y] of [[12, 30], [13, 30], [48, 31], [55, 30], [22, 36], [42, 36], [28, 12], [36, 12]]) set('objects', x, y, T.BUSH);
   d.spawn = { x: 32, y: 37 };
   d.npcs = [
-    { ...npc(34, 36, C('Ember'), 'Guide', 'Welcome to Creator World! Every land past this plaza is drawn by a player. Open "Worlds" to visit one, or claim your own plot.',
-      [['How do I build?', 'Press "My plot" and claim a free plot. You build in a private draft, then submit it for review.'],
-       ['Who drew this town?', 'The developers did, with the same tile and character tools you get. Nothing here is special.']]), emote: 'scuba' },
+    npc(34, 36, C('Ember'), 'Guide', 'Welcome to Creator World! Every land past this plaza is drawn by a player. Open "Worlds" to visit one, or claim your own plot.',
+      [['How do I build?', 'Press "My plot" and claim a free plot. You build in a private draft, then submit it for review. Your NPCs can give and take items and tell whole stories.'],
+       ['What should I visit?', 'Open "Worlds" and try Ea-nāṣir\'s Fine Copper. It is a whole story world, made with the same tools you get. A merchant from about 1750 BC has some explaining to do.'],
+       ['Who drew this town?', 'The developers did, with the same tile and character tools you get. Nothing here is special.']], 0, 'scuba'),
     npc(30, 36, SIGN, 'Sign', 'CREATOR WORLD PLAZA\nWalk with WASD or the arrow keys. Face someone and press E or Space to talk.'),
     npc(23, 24, C('Pip'), 'Builder', 'This house is only tiles: a roof, walls, windows and a door. The top row of the roof sits on the above layer, so you can walk behind it.',
       [['Can I build one?', 'Yes. Claim a plot, then paint with the house tiles in your starter set. Recolour them to make them yours.']]),
@@ -269,5 +270,7 @@ function hubPlot() {
   ];
   return d;
 }
-const newPlot = () => { const d = blankPlot(); d.tiles = starterTiles(); d.chars = starterChars(); return d; };
-module.exports = { hubPlot, newPlot, starterTiles, T };
+// New plots start with a Key item, since the starter gate tile opens for 'key'.
+const newPlot = () => { const d = blankPlot(); d.tiles = starterTiles(); d.chars = starterChars();
+  d.items = [{ key: 'key', name: 'Key', desc: 'Opens the locked gate tile.', ...itemIcon('key') }]; return d; };
+module.exports = { hubPlot, newPlot, starterTiles, tile, plant, T };

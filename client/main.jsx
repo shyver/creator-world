@@ -90,9 +90,9 @@ class View {
     // Fountains (the 3x4 starter fountain) are animated: found by their jet tile, the top centre of the fountain.
     (this.d.above || []).forEach((id, i) => { if (this.d.tiles[id - 1]?.name !== 'fountain top centre (above)') return;
       const g = this.fx.addChild(new Graphics()); g.position.set((i % SIZE - 1) * TS, Math.floor(i / SIZE) * TS); this.fountains.push({ g, drops: [], acc: 0 }); });
-    for (const n of this.d.npcs) {
-      // NPC names show in the dialogue box, not over their heads.
-      const c = this.figure(null); c.npc = n; c.position.set(n.x * TS + 8, n.y * TS + 16); c.zIndex = n.y;
+    for (const [i, n] of this.d.npcs.entries()) {
+      // NPC names show in the dialogue box, not over their heads. Story NPCs can be hidden from this player (setHidden).
+      const c = this.figure(null); c.npc = n; c.visible = !this.hidden?.has(i); c.position.set(n.x * TS + 8, n.y * TS + 16); c.zIndex = n.y;
       c.off = Math.random() * 10; c.nextLook = performance.now() / 1000 + 3 + Math.random() * 6; c.look = null;
       this.over.addChild(c); this.npcs.push(c);
     }
@@ -113,6 +113,8 @@ class View {
     const t = f ? set.walk[dir * 3 + f] : poses[idle % poses.length] || poses[0]; if (c.spr.texture !== t) c.spr.texture = t;
   }
   setSkin(id, c) { if (c) this.skins.set(id, charTextures(c)); else this.skins.delete(id); }
+  // Indices of NPCs this player cannot see (the server decides from their story progress).
+  setHidden(list) { this.hidden = new Set(list); this.npcs.forEach((c, i) => { c.visible = !this.hidden.has(i); }); }
   // An NPC turns to the player who talks to it and keeps facing them for a while.
   face(x, y, dir, emote) {
     const c = this.npcs.find(c => c.npc.x === x && c.npc.y === y); if (!c) return; const now = performance.now() / 1000;
@@ -369,18 +371,71 @@ function Wardrobe({ look, name, setName, onDone, onClose }) {
   </div></div>;
 }
 
-function NpcForm({ npc, chars, onSave, onDelete, onClose }) {
-  const [n, setN] = useState(npc);
-  const f = (k, label, area) => <label>{label}{React.createElement(area ? 'textarea' : 'input', { value: n[k], onChange: e => setN({ ...n, [k]: e.target.value }) })}</label>;
-  const choice = (i, k, v) => { const c = [0, 1, 2].map(j => ({ label: '', reply: '', gives: '', ...n.choices[j] })); c[i][k] = v; setN({ ...n, choices: c }); };
-  return <div className="modal"><div className="box col">
-    <h3>NPC</h3>{f('name', 'Name')}
+// The NPC editor. Conditions and effects are typed as key lists, 'copper x3, letter'. A key is an item of this world (shown in
+// the player's bag) or any other word, which works as a hidden story flag.
+const KEY_FIELDS = ['need', 'without', 'give', 'take'];
+const keysToText = o => ({ ...o, ...Object.fromEntries(KEY_FIELDS.filter(k => k in o).map(k => [k, R.keyText(o[k])])) });
+const npcToForm = n => ({ ...n, show: keysToText(n.show || {}), scenes: n.scenes.map(s => ({ ...keysToText(s), choices: s.choices.map(keysToText) })) });
+const blankChoice = () => ({ label: '', reply: '', need: '', without: '', give: '', take: '', goto: 0 });
+function NpcForm({ npc, chars, items, onSave, onDelete, onClose }) {
+  const [n, setN] = useState(() => npcToForm(npc)), [at, setAt] = useState(0), s = n.scenes[at] || n.scenes[0];
+  const field = (o, k, set, ph, area) => React.createElement(area ? 'textarea' : 'input', { value: o[k] ?? '', placeholder: ph, rows: area ? 4 : undefined, onChange: e => set({ ...o, [k]: e.target.value }) });
+  const setScene = v => setN({ ...n, scenes: n.scenes.map((x, j) => j === at ? v : x) });
+  const setChoice = (i, v) => setScene({ ...s, choices: s.choices.map((x, j) => j === i ? v : x) });
+  const conds = (o, set) => <div className="row"><label>if player has {field(o, 'need', set, 'e.g. key, coin x2')}</label><label>and lacks {field(o, 'without', set, 'e.g. met-me')}</label></div>;
+  const effects = (o, set) => <div className="row"><label>gives {field(o, 'give', set, 'e.g. map')}</label><label>takes {field(o, 'take', set, 'e.g. coin x2')}</label></div>;
+  const moveScene = by => { const j = at + by; if (j < 0 || j >= n.scenes.length) return; const sc = [...n.scenes]; [sc[at], sc[j]] = [sc[j], sc[at]]; setN({ ...n, scenes: sc }); setAt(j); };
+  return <div className="modal"><div className="box col npcform">
+    <h3>NPC</h3><label>Name {field(n, 'name', setN)}</label>
     <div>Sprite: {chars.map((c, i) => <CharIcon key={i} c={c} f={(n.dir || 0) * 3} title={c.name} className={n.char === i + 1 ? 'on' : ''} onClick={() => setN({ ...n, char: i + 1 })} />)}</div>
     <div>Faces: {DIR_NAMES.map((d, i) => <button key={d} className={(n.dir || 0) === i ? 'on' : ''} onClick={() => setN({ ...n, dir: i })}>{d}</button>)}</div>
-    <div>When talked to: {R.EMOTES.map(e => <button key={e} className={(n.emote || '') === e ? 'on' : ''} onClick={() => setN({ ...n, emote: e })}>{e || 'just talk'}</button>)}</div>
-    {f('text', 'Says', true)}{f('requires', 'Only if player has item (optional)')}{f('lockedText', 'Says otherwise', true)}{f('gives', 'Gives item (optional)')}
-    {[0, 1, 2].map(i => <div key={i} className="row">{['label', 'reply', 'gives'].map(k => <input key={k} placeholder={`choice ${i + 1} ${k}`} value={n.choices[i]?.[k] || ''} onChange={e => choice(i, k, e.target.value)} />)}</div>)}
-    <div><button className="primary" onClick={() => onSave(n)}>Save</button><button onClick={onDelete}>Delete</button><button onClick={onClose}>Close</button></div>
+    <div>When talked to: {R.EMOTES.map(e => <button key={e} className={(n.emote || '') === e ? 'on' : ''} onClick={() => setN({ ...n, emote: e })}>{e || 'just talk'}</button>)}
+      <label><input type="checkbox" checked={!!n.portrait} onChange={e => setN({ ...n, portrait: e.target.checked })} /> big portrait</label></div>
+    <b>Appears</b>{conds(n.show, v => setN({ ...n, show: v }))}
+    <b>Scenes</b><small>Talking plays the first scene whose conditions match. Write @Name: at the start of a line to switch speaker,
+      @: for narration, and leave a blank line for a new page.</small>
+    <div>{n.scenes.map((_, i) => <button key={i} className={i === at ? 'on' : ''} onClick={() => setAt(i)}>{i + 1}</button>)}
+      <button disabled={n.scenes.length >= R.MAX_SCENES} onClick={() => { setN({ ...n, scenes: [...n.scenes, { need: '', without: '', text: '', give: '', take: '', repeat: false, choices: [] }] }); setAt(n.scenes.length); }}>+ scene</button>
+      <button onClick={() => moveScene(-1)}>◀</button><button onClick={() => moveScene(1)}>▶</button>
+      <button disabled={n.scenes.length < 2} onClick={() => { setN({ ...n, scenes: n.scenes.filter((_, j) => j !== at) }); setAt(Math.max(0, at - 1)); }}>delete scene</button></div>
+    <div className="scene col">
+      <b>Scene {at + 1} plays</b>{conds(s, setScene)}
+      <label>Says {field(s, 'text', setScene, '', true)}</label>
+      {effects(s, setScene)}
+      <label><input type="checkbox" checked={!!s.repeat} onChange={e => setScene({ ...s, repeat: e.target.checked })} /> give and take every time (otherwise only the first time)</label>
+      {s.choices.map((c, i) => <div key={i} className="choice col">
+        <div className="row"><input value={c.label} placeholder={`choice ${i + 1}`} onChange={e => setChoice(i, { ...c, label: e.target.value })} />
+          <label>then <select value={c.goto} onChange={e => setChoice(i, { ...c, goto: +e.target.value })}>
+            <option value={0}>end</option><option value={-1}>talk again</option>
+            {n.scenes.map((_, j) => <option key={j} value={j + 1}>scene {j + 1}</option>)}</select></label>
+          <button onClick={() => setScene({ ...s, choices: s.choices.filter((_, j) => j !== i) })}>✕</button></div>
+        {field(c, 'reply', v => setChoice(i, v), 'reply')}
+        {conds(c, v => setChoice(i, v))}{effects(c, v => setChoice(i, v))}
+      </div>)}
+      <button disabled={s.choices.length >= R.MAX_CHOICES} onClick={() => setScene({ ...s, choices: [...s.choices, blankChoice()] })}>+ choice</button>
+    </div>
+    <small>Items here: {items.length ? items.map(i => i.key).join(', ') : 'none yet (add them in the side panel)'}. Any other word works as a hidden flag.</small>
+    <div><button className="primary" onClick={() => onSave(R.cleanNpc(n))}>Save</button><button onClick={onDelete}>Delete</button><button onClick={onClose}>Close</button></div>
+  </div></div>;
+}
+// An item: its key (what NPCs give, take and check), name, description and a 16x16 icon.
+function ItemEditor({ id, item, onSave, onDelete, onClose }) {
+  const [it, setIt] = useState(() => structuredClone(item || { key: '', name: 'New item', desc: '', ...S.itemIcon('bag') }));
+  const { onPaint, controls } = usePaint(() => it.pixels, fn => setIt(o => ({ ...o, pixels: fn(o.pixels) })), it.pal, pal => setIt(o => ({ ...o, pal })));
+  return <div className="modal"><div className="box">
+    <h3>Item #{id}</h3>
+    <div className="row">
+      <PixelGrid rows={it.pixels} pal={it.pal} onPaint={onPaint} />
+      <div className="col">
+        {controls}
+        <label>Key, used in NPC scenes <input value={it.key} placeholder="e.g. golden-key" onChange={e => setIt({ ...it, key: e.target.value.toLowerCase() })} /></label>
+        <label>Name <input value={it.name} maxLength="32" onChange={e => setIt({ ...it, name: e.target.value })} /></label>
+        <label>Description <textarea rows="3" maxLength="200" value={it.desc} onChange={e => setIt({ ...it, desc: e.target.value })} /></label>
+        <TileIcon t={it} scale={3} />
+      </div>
+    </div>
+    <button className="primary" onClick={() => { const c = R.cleanItem(it); c ? onSave(c) : alert('The key needs lowercase letters or digits (and - or _).'); }}>Save item</button>
+    {item && <button onClick={onDelete}>Delete</button>}<button onClick={onClose}>Close</button>
   </div></div>;
 }
 
@@ -403,15 +458,26 @@ function paginate(text, width, perPage = 2) {
   const pages = []; for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage).join('\n'));
   return pages;
 }
-function Dialog({ d, onChoose, onClose, bind }) {
+// Splits dialogue into pages with their speaker: a line '@Name:' switches the speaker ('@:' is narration, no name tag),
+// and a blank line starts a new page.
+function dialogPages(text, name, width) {
+  const blocks = []; let who = name;
+  for (const line of String(text || '...').split('\n')) {
+    const m = line.match(/^@([^:\n]{0,24}):\s?(.*)$/);
+    if (m) { who = m[1].trim(); blocks.push({ who, lines: [m[2]] }); } else if (blocks.length) blocks.at(-1).lines.push(line); else blocks.push({ who, lines: [line] });
+  }
+  return blocks.flatMap(b => b.lines.join('\n').split(/\n\s*\n/).filter(t => t.trim()).flatMap(t => paginate(t.trim(), width).map(text => ({ who: b.who, text }))));
+}
+// face(name): the character to show as a big portrait for that speaker, or null.
+function Dialog({ d, onChoose, onClose, bind, face }) {
   const textRef = useRef(), [pages, setPages] = useState(null), [page, setPage] = useState(0), [shown, setShown] = useState(0), [cursor, setCursor] = useState(0);
   useLayoutEffect(() => {
     let live = true; setPages(null);
     document.fonts.load(FONT).catch(() => {}).then(() => { if (!live) return;
-      setPages(paginate(d.text || '...', textRef.current.clientWidth)); setPage(0); setShown(0); setCursor(0); });
+      const p = dialogPages(d.text, d.name, textRef.current.clientWidth); setPages(p.length ? p : [{ who: d.name, text: '...' }]); setPage(0); setShown(0); setCursor(0); });
     return () => { live = false; };
   }, [d]);
-  const cur = pages?.[page] ?? '', done = !!pages && shown >= cur.length, last = !!pages && page === pages.length - 1, asking = done && last && d.choices.length > 0;
+  const pg = pages?.[page], cur = pg?.text ?? '', who = pg ? pg.who : d.name, portrait = who && face?.(who), done = !!pages && shown >= cur.length, last = !!pages && page === pages.length - 1, asking = done && last && d.choices.length > 0;
   useEffect(() => { if (!pages || done) return; const t = setInterval(() => setShown(n => n + 1), 1000 / 45); return () => clearInterval(t); }, [pages, page, done]);
   const a = () => { if (!pages) return; if (!done) setShown(cur.length); else if (!last) { setPage(page + 1); setShown(0); } else if (asking) onChoose(cursor); else onClose(); };
   bind.current = code => {
@@ -423,8 +489,9 @@ function Dialog({ d, onChoose, onClose, bind }) {
   return <>
     {asking && <div className="frame choices">{d.choices.map((c, i) =>
       <div key={i} className={i === cursor ? 'sel' : ''} onPointerEnter={() => setCursor(i)} onClick={() => onChoose(i)}>{c}</div>)}</div>}
+    {portrait && <div className="frame portrait"><Pix rows={portrait.frames[0].slice(7, 25)} pal={portrait.pal} scale={5} /></div>}
     <div className="frame dialog" onClick={a}>
-      {d.name && <div className="nametag">{d.name}</div>}
+      {who && <div className="nametag">{who}</div>}
       <div className="text" ref={textRef}>{cur.slice(0, shown)}</div>
       {done && !asking && <span className="more">▼</span>}
     </div>
@@ -437,9 +504,9 @@ function App() {
   const host = useRef(), view = useRef(), room = useRef(), keys = useRef(new Set());
   const [ready, setReady] = useState(false), [name, setName] = useState(() => { const n = get('name'); if (n && !/^Guest\d*$/.test(n)) return n; const g = R.guestName(); set('name', g); return g; }); // kept across visits; old 'Guest123' defaults get a new name
   const [where, setWhere] = useState({ plotId: 'hub', mode: 'live' }), [info, setInfo] = useState(null), [, redraw] = useState(0);
-  const [dialog, setDialog] = useState(null), [notice, setNotice] = useState(''), [panel, setPanel] = useState(null), [flags, setFlags] = useState([]);
+  const [dialog, setDialog] = useState(null), [notice, setNotice] = useState(''), [panel, setPanel] = useState(null), [inv, setInv] = useState([]);
   const [ed, setEd] = useState({ tool: 'paint', tile: 1, char: 1, layer: 'ground', brush: 1 }), [editTile, setEditTile] = useState(null), [npc, setNpc] = useState(null);
-  const [editChar, setEditChar] = useState(null), [look, setLook] = useState(() => {
+  const [editChar, setEditChar] = useState(null), [editItem, setEditItem] = useState(null), [look, setLook] = useState(() => {
     try { const l = JSON.parse(get('look')); if (l && (l.custom ? R.cleanChar(l.custom) : l.preset < S.PRESETS.length)) return l; } catch {}
     return null; // no saved look: show the first-run screen
   });
@@ -459,7 +526,7 @@ function App() {
   useEffect(() => { const v = new View(); v.init(host.current).then(() => { view.current = v; setReady(true); }); }, []);
   useEffect(() => {
     if (!ready) return; let r, dead = false; const v = view.current;
-    setInfo(null); setDialog(null); setFlags([]); v.state([]); v.skins.clear(); v.zoomAdj = 0;
+    setInfo(null); setDialog(null); setInv([]); v.state([]); v.skins.clear(); v.zoomAdj = 0; v.hidden = new Set();
     (async () => {
       try {
         const version = (await api('worlds')).find(w => w.id === where.plotId)?.version || 0;
@@ -470,10 +537,11 @@ function App() {
         r.onMessage('skins', list => list.forEach(([id, c]) => v.setSkin(id, c))); r.onMessage('skin', m => v.setSkin(m.id, m.char));
         r.onMessage('init', m => { v.me = m.id; v.cam = { x: m.x, y: m.y }; v.load(m.data); setInfo(m); });
         r.onMessage('state', s => v.state(s)); r.onMessage('chat', m => v.say(m.id, m.text));
-        r.onMessage('dialog', setDialog); r.onMessage('notice', toast); r.onMessage('flags', setFlags);
+        r.onMessage('dialog', m => setDialog(m.end ? null : m)); r.onMessage('notice', toast); r.onMessage('inv', setInv);
+        r.onMessage('hidden', list => v.setHidden(list));
         r.onMessage('face', m => v.face(m.x, m.y, m.dir, m.emote));
         r.onMessage('cats', list => v.setCats(list)); r.onMessage('pet', m => v.pet(m.id));
-        r.onMessage('op', op => { R.applyOp(v.d, op); op.type === 'tile' || op.type === 'char' ? v.load(v.d) : v.draw(); redraw(n => n + 1); });
+        r.onMessage('op', op => { R.applyOp(v.d, op); op.type === 'tile' || op.type === 'char' ? v.load(v.d) : /item/.test(op.type) ? 0 : v.draw(); redraw(n => n + 1); });
         r.onLeave(code => { if (!dead && code !== 1000) toast('Disconnected from this world.'); });
       } catch (e) { toast('Could not enter: ' + (e.message || 'refused')); if (where.plotId !== 'hub') setWhere({ plotId: 'hub', mode: 'live' }); }
     })();
@@ -510,7 +578,7 @@ function App() {
     if (ed.tool === 'paint' || ed.tool === 'erase') {
       const cells = []; for (let a = 0; a < ed.brush; a++) for (let b = 0; b < ed.brush; b++) if (c.x + a < SIZE && c.y + b < SIZE) cells.push(c.i + b * SIZE + a);
       const id = ed.tool === 'erase' ? 0 : ed.tile; if (cells.some(i => v.d[ed.layer][i] !== id)) op({ type: 'paint', layer: ed.layer, id, cells });
-    } else if (first && ed.tool === 'npc') setNpc(v.d.npcs.find(n => n.x === c.x && n.y === c.y) || { x: c.x, y: c.y, char: ed.char, dir: 0, name: 'Villager', text: 'Hello!', requires: '', lockedText: '', gives: '', choices: [] });
+    } else if (first && ed.tool === 'npc') setNpc(v.d.npcs.find(n => n.x === c.x && n.y === c.y) || R.cleanNpc({ x: c.x, y: c.y, char: ed.char, name: 'Villager', scenes: [{ text: 'Hello!' }] }));
     else if (first && ed.tool === 'spawn') op({ type: 'spawn', x: c.x, y: c.y });
   };
   const go = (plotId, mode = 'live') => { setPanel(null); setBuilding(true); setWhere({ plotId, mode, at: Date.now() }); };
@@ -531,9 +599,9 @@ function App() {
           {me.user.avatar && <img src={me.user.avatar} alt="" referrerPolicy="no-referrer" />}Log out</button>
         : <button className="primary" onClick={() => setPanel({ kind: 'login' })}>Log in</button>)}
       <button title="Choose your character" onClick={() => setPanel({ kind: 'look' })}>Look</button>
-      {where.plotId !== 'hub' && !editing && <><button onClick={guard(async () => toast('Likes: ' + (await api(`plots/${where.plotId}/like`, {})).likes))}>♥ Like</button>
+      {where.plotId !== 'hub' && <button title="Your items in this world" onClick={() => setPanel({ kind: 'bag' })}>Bag{inv.length ? ` (${inv.length})` : ''}</button>}
+      {where.plotId !== 'hub' && !editing && !info?.featured && <><button onClick={guard(async () => toast('Likes: ' + (await api(`plots/${where.plotId}/like`, {})).likes))}>♥ Like</button>
         <button onClick={guard(async () => { const reason = prompt('What is wrong?'); if (reason) { await api(`plots/${where.plotId}/report`, { reason }); toast('Reported.'); } })}>Report</button></>}
-      {flags.length > 0 && <span>Items: {flags.join(', ')}</span>}
     </header>
     {editing && d && <aside>
       <button className={building ? 'on' : ''} onClick={() => { setBuilding(!building); view.current.free = false; }}>{building ? 'Building' : 'Testing'}</button>
@@ -545,6 +613,9 @@ function App() {
       <div>Characters (for NPCs)</div>
       <div className="tiles">{d.chars.map((c, i) => <CharIcon key={i} c={c} title={c.name} className={ed.char === i + 1 ? 'on' : ''} onClick={() => setEd({ ...ed, char: i + 1 })} />)}</div>
       <button onClick={() => setEditChar(ed.char)}>Edit character</button><button disabled={d.chars.length >= R.MAX_CHARS} onClick={() => setEditChar(d.chars.length + 1)}>New character</button>
+      <div>Items (NPCs give, take and check them)</div>
+      <div className="tiles">{(d.items || []).map((it, i) => <TileIcon key={i} t={it} title={`${it.name} (${it.key})`} onClick={() => setEditItem(i + 1)} />)}</div>
+      <button disabled={(d.items || []).length >= R.MAX_ITEMS} onClick={() => setEditItem((d.items || []).length + 1)}>New item</button>
       <p>{R.readiness(d).join(' ') || 'Ready to submit.'}</p>
       {info.role === 'owner' && <button className="primary" onClick={guard(async () => { await api(`plots/${where.plotId}/submit`, {}); toast('Sent for review.'); })}>Submit for review</button>}
       <small>Walk: WASD / arrows. Talk: E or Space (face the NPC). Zoom while building: wheel.</small>
@@ -554,15 +625,24 @@ function App() {
       <input placeholder="Say something, then Enter" maxLength="120" onKeyDown={e => { if (e.key === 'Enter') { room.current?.send('chat', e.target.value); e.target.value = ''; e.target.blur(); } }} />
     </footer>
     {notice && <div id="notice">{notice}</div>}
-    {dialog && <Dialog d={dialog} bind={dialogKey} onChoose={i => room.current?.send('choose', i)} onClose={() => setDialog(null)} />}
+    {dialog && <Dialog d={dialog} bind={dialogKey} onChoose={i => room.current?.send('choose', i)} onClose={() => setDialog(null)}
+      face={who => { const n = d?.npcs.find(n => n.name === who && n.portrait); return n ? d.chars[n.char - 1] : null; }} />}
     {editTile && <PixelEditor id={editTile} tile={d.tiles[editTile - 1]} onClose={() => setEditTile(null)} onSave={t => { op({ type: 'tile', id: editTile, tile: t }); setEd({ ...ed, tile: editTile }); setEditTile(null); }} />}
     {editChar && <CharEditor id={editChar} char={d.chars[editChar - 1]} onClose={() => setEditChar(null)} onSave={c => { op({ type: 'char', id: editChar, char: c }); setEd({ ...ed, char: editChar }); setEditChar(null); }} />}
-    {npc && <NpcForm npc={npc} chars={d.chars} onClose={() => setNpc(null)} onSave={n => { op({ type: 'npc', npc: n }); setNpc(null); }} onDelete={() => { op({ type: 'delnpc', x: npc.x, y: npc.y }); setNpc(null); }} />}
+    {editItem && <ItemEditor id={editItem} item={d.items?.[editItem - 1]} onClose={() => setEditItem(null)}
+      onSave={it => { op({ type: 'item', id: editItem, item: it }); setEditItem(null); }} onDelete={() => { op({ type: 'delitem', id: editItem }); setEditItem(null); }} />}
+    {npc && <NpcForm npc={npc} chars={d.chars} items={d.items || []} onClose={() => setNpc(null)} onSave={n => { op({ type: 'npc', npc: n }); setNpc(null); }} onDelete={() => { op({ type: 'delnpc', x: npc.x, y: npc.y }); setNpc(null); }} />}
     {(!look || panel?.kind === 'look') && <Wardrobe look={look} name={shownName} setName={me?.user ? null : n => { setName(n); set('name', n); }}
       onDone={l => { applyLook(l); setPanel(null); }} onClose={look ? () => setPanel(null) : null} />}
     {panel && panel.kind !== 'look' && <div className="modal"><div className="box col">
       {panel.kind === 'worlds' && <><h3>Worlds</h3>{panel.list.length === 0 && <p>No published worlds yet. Be the first.</p>}
-        {panel.list.map(w => <button key={w.id} onClick={() => go(w.id)}>{w.title} · by {w.owner} · ♥ {w.likes}</button>)}</>}
+        {panel.list.map(w => <button key={w.id} className={w.featured ? 'primary' : ''} onClick={() => go(w.id)}>{w.featured ? '★ ' : ''}{w.title} · by {w.owner}{w.featured ? ' · featured story' : ` · ♥ ${w.likes}`}</button>)}</>}
+      {panel.kind === 'bag' && <><h3>Bag</h3>
+        {inv.length === 0 && <p>Empty. People in this world may give you things.</p>}
+        {inv.map(([k, n]) => { const it = d?.items?.find(i => i.key === k); return it && <div key={k} className="item">
+          <TileIcon t={it} scale={3} /><div><b>{it.name}{n > 1 ? ` ×${n}` : ''}</b><div>{it.desc}</div></div></div>; })}
+        {!me?.user && !editing && <small>Guests lose their items when they leave. Log in to keep your progress.</small>}
+        <button onClick={() => { if (confirm('Forget everything you found and did in this world, and start again from the beginning?')) { room.current?.send('reset'); setPanel(null); } }}>Start this world again</button></>}
       {panel.kind === 'login' && <><h3>Log in</h3>
         <p>{panel.why ? 'You need an account for that. ' : ''}Guests can walk and visit. Log in to claim a plot, build, like and report.</p>
         {me?.providers.map(p => <button key={p} className="primary" onClick={() => { location.href = '/auth/' + p; }}>{LOGIN_LABEL[p] || p}</button>)}
@@ -580,7 +660,8 @@ function App() {
         <small>One free plot per account.</small></>}
       {panel.kind === 'admin' && <><h3>Review queue</h3>{panel.pending.length === 0 && <p>Nothing waiting.</p>}
         {panel.pending.map(p => <div key={p.id}><b>{p.title}</b> by {p.owner}<Preview d={p.data} />
-          <ul>{p.data.npcs.map((n, i) => <li key={i}>{[n.name, n.text, n.lockedText, ...n.choices.flatMap(c => [c.label, c.reply])].filter(Boolean).join(' | ')}</li>)}</ul>
+          <ul>{p.data.npcs.map((n, i) => <li key={i}>{[n.name, ...n.scenes.flatMap(s => [s.text, ...s.choices.flatMap(c => [c.label, c.reply])])].filter(Boolean).join(' | ')}</li>)}</ul>
+          {p.data.items?.length > 0 && <div>Items: {p.data.items.map(it => <span key={it.key} title={it.desc}><TileIcon t={it} /> {it.name} </span>)}</div>}
           {['approve', 'reject'].map(a => <button key={a} onClick={guard(async () => { await api(`admin/${p.id}/${a}`, {}, { 'x-admin': panel.key }); setPanel(null); toast(a + ' done'); })}>{a}</button>)}</div>)}
         <h4>Reports</h4>{panel.reports.map((r, i) => <div key={i}>{r.plot}: {r.reason} <button onClick={guard(async () => { await api(`admin/${r.plot}/delist`, {}, { 'x-admin': panel.key }); toast('Delisted'); })}>delist</button></div>)}</>}
       <button onClick={() => setPanel(null)}>Close</button>

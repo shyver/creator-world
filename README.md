@@ -13,9 +13,10 @@ To put it online (Docker Compose with Caddy for HTTPS, or Node behind your own p
 ## Demo loop (use this to pitch)
 1. On first visit, pick a character or draw your own (Look reopens it). My plot > Claim a free plot.
 2. Draw a tile, paint at least 40% of the ground (brush 8).
-3. Add an NPC that gives `key`; put the door tile (objects layer) in a wall. Press Building to switch to Testing.
+3. Add an NPC whose scene gives `key` (every new plot has a Key item; make your own under Items); put the door tile (objects layer) in a wall. Press Building to switch to Testing.
 4. Submit for review. Press Review, enter ADMIN_KEY, approve.
 5. Open a second browser profile: Look > pick a character, Worlds > visit, chat, face the NPC and talk (E/Space), open the door.
+6. For a finished example, open Worlds > ★ Ea-nāṣir's Fine Copper: a short story game with items, a locked shop, evidence and four endings.
 
 ## What is in
 Discord and Google login (your Discord name and avatar become your identity in the game; guests can walk and visit; claiming, building, liking and reporting need an account; plots from before logins can be attached to an account once),
@@ -28,7 +29,10 @@ a first-run screen to pick a character or draw your own, a character editor with
 a 48-colour palette, a handheld-style camera (about 16x12 tiles, crisp pixels),
 pixel editor (JSON import/export), three map layers (ground, objects, and an above layer drawn over players),
 framed dialogue box with typewriter text and a choice list, collision, doors,
-NPCs with up to 3 choices and item gates, live co-building, manual review, immutable published versions, likes, reports, delist,
+an inventory (a Bag) with items creators draw and name, story NPCs built from scenes (conditions, items given and taken, hidden story flags,
+up to 6 choices that can jump to another scene, NPCs that appear or vanish with story progress, speaker names and portraits),
+progress saved per account per world (guests start fresh; "Start this world again" resets it),
+a featured story world built in: Ea-nāṣir's Fine Copper (an original comedy about the infamous copper merchant of Ur, 14 NPCs, 15 items, four endings), live co-building, manual review, immutable published versions, likes, reports, delist,
 a Dockerfile and Compose setup with automatic HTTPS, `/healthz`, a proxy-aware rate limit (`TRUST_PROXY`) a graceful shutdown that saves everything, and scheduled, integrity-checked database snapshots with an off-box copy hook and a tested `npm run restore`.
 
 ## What is out (on purpose)
@@ -44,6 +48,7 @@ JSON arrays (stored as JSON in SQLite) instead of binary tiles; plain JS instead
 |---|---|---|
 | Full state sent 20 times/s, 30 players per room | Hub splits into rooms with no way to pick a friend's | Delta sync, shard selection |
 | SQLite, single process | Will not reach ~1k concurrent until load tested; a crash can lose about 1 s of edits | Load test |
+| Story progress is not versioned | If an owner republishes and renames item or flag keys, saved progress may point at keys that no longer exist | Reset progress on publish, or version it |
 | No undo | A wrong big brush stroke is permanent | Undo stack |
 | Weak moderation | Chat and names are unfiltered | Filters, bans, audit trail |
 | Off-box backups need setup | Snapshots stay on the server until `BACKUP_CMD` or a host cron copies them away | Configure rclone on the real host |

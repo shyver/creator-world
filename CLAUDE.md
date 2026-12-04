@@ -46,7 +46,9 @@ snappy tile-by-tile movement. That applies to the hub, the starter tiles, the UI
 Plain JS, Node 20, no TypeScript, no monorepo.
 - `shared/rules.js`: the **single source of truth** for limits (64x64 plot, 16px tiles, 128 tiles, 32 NPCs,
   40% paint gate), validation (`cleanTile`, `cleanNpc`), editor ops (`applyOp`), collision (`blocked`) and
-  the publish gate (`readiness`). Used by both server and client (bundled by esbuild).
+  the publish gate (`readiness`), and the story engine: items (`cleanItem`, max 32 per plot), NPC scenes (`cleanScene`, `pickScene`,
+  `playScene`, `pickChoice`, `shown`). A player's state is a Map key -> count: item keys show in the Bag, other keys are hidden
+  story flags, and `~` keys mark one-time effects. Used by both server and client (bundled by esbuild).
 - `server/index.js`: Express REST API (`/api/*`) and the Colyseus `PlotRoom` (hub, live, and draft modes).
   Server-authoritative: 20 Hz tick, the client only sends intent (`input`, `talk`, `choose`, `chat`, `op`).
 - `shared/sprites.js`: original character art as colour-role templates, plus the avatar presets. `upgrade()` in
@@ -55,10 +57,12 @@ Plain JS, Node 20, no TypeScript, no monorepo.
   in-memory `db` object and calls `save(plotId)` after a change (`save()` alone for reports). `flush()` writes the changed plots, new
   versions and new reports in one transaction, batched for up to 1s. An old `world.json` is imported once on start and renamed to
   `world.json.migrated`. Tables: plots (meta JSON, draft, pending), versions (insert-only, enforced by triggers), reports,
-  users (with `attached`) and sessions (hashed ids), meta.
+  users (with `attached`) and sessions (hashed ids), progress (story state per account per live world), meta.
 - `server/env.js`: loads `.env` on start (existing env vars win; `ENV_FILE=` empty turns it off, which the tests do).
 - `server/auth.js`: login routes (`/auth/:provider`, its callback, `/auth/dev`, `/auth/logout`) and `userOf(req)` from the session cookie.
 - `server/seed.js`: hub map and starter tiles.
+- `server/story.js`: the featured world "Ea-nāṣir's Fine Copper" (tiles, characters, items, NPC scenes, map), built from code at
+  every start like the hub, always live, never editable. `test/story.js` plays every route to its four endings.
 - `server/backup.js`: scheduled snapshots and the off-box hook; `server/restore.js`: `npm run restore`.
 - `client/main.jsx`: React UI and a PixiJS renderer in one file. It is bundled to `public/app.js` (a git-ignored build output).
 - `test/smoke.js`: end-to-end smoke test. It spawns the server on port 2999 with a temp `DATA_DIR`.
@@ -178,6 +182,15 @@ Status markers: `[ ]` todo, `[~]` partial, `[x]` done. Keep this list current; i
       simulates them in `server/cats.js` (limits in `CATS` in `shared/rules.js`): they amble, get zoomies, sit, nap (a floating z),
       bolt when someone steps on their tile, and stay near spawn on open ground. Face a cat and press A to pet it: it turns to you,
       shows hearts and "purr", and has a short cooldown. Cats exist only in the hub, never in plots.
+
+### Story and items (asked for by the user, 2026-12-04)
+- [x] **Inventory and story scenes.** Creators draw items (key, name, description, 16x16 icon) and give NPCs scenes with conditions,
+      items given and taken, hidden flags, choices that jump to scenes, `show` rules that make NPCs appear or vanish, speaker lines
+      (`@Name:`, `@:` for narration) and portraits. Schema 4: `upgrade()` turns old NPCs into one scene and creates items for keys they
+      gave, so saved plots keep working. Progress is saved per account per live world; guests and drafts start fresh; players can reset.
+- [x] **Featured world: Ea-nāṣir's Fine Copper.** An original, Undertale-like comedy story (the genre only: no names, characters, text,
+      art or music from that game). You help Nanni, whose copper complaint tablet is real history (paraphrased, never quoted
+      from a modern translation). 14 NPCs, 15 items, a locked shop, evidence, four endings. Listed first in Worlds.
 
 ### P1: needed for a good first public impression
 - [ ] **Undo/redo** in the map painter and the pixel editor.
